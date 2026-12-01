@@ -24,7 +24,7 @@ export function DemoPage() {
           { key: 'c', header: 'Expected evidence / pass criteria', render: s => <span data-testid={`crit-${s.id}`}>{s.criteria}</span> },
           { key: 'r', header: 'Real logic', render: s => <span className="text-xs text-emerald-800">{s.real.join('; ')}</span> },
           { key: 'm', header: 'Simulated', render: s => <span className="text-xs text-amber-800">{s.simulated.join('; ')}</span> },
-          { key: 'p', header: 'Built in', render: s => <Badge tone={s.phase === 'b' ? 'green' : 'gray'}>{s.phase === 'b' ? 'Phase (b): built' : `Phase (${s.phase}): pending`}</Badge> },
+          { key: 'p', header: 'Built in', render: s => <Badge tone={s.phase === 'b' || s.phase === 'c' ? 'green' : 'gray'}>{s.phase === 'b' || s.phase === 'c' ? `Phase (${s.phase}): built` : `Phase (${s.phase}): pending`}</Badge> },
           { key: 'g', header: '', render: s => <button className="btn-secondary btn-sm" onClick={() => go(s.route)}>Open screen</button> },
         ]} /></Card>
     </div>

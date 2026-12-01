@@ -114,11 +114,16 @@ describe('DEMO-04: trip lifecycle in the driver app', () => {
   it('closure enforces BR-07 mandatory milestones unless an exception is recorded', () => {
     const id = ownTripOnPhone(); const km = startAndDeliver(id, 2)      // stop 3 still undelivered
     expect(() => S().driverCloseTrip(id, km + 50)).toThrow(/BR-07.*not delivered/)
-    S().recordClosureException(id, 'Customer 3 site closed, return load agreed by phone')
-    expect(trip(id).exceptions[0]).toMatchObject({ kind: 'closure', by: 'Rakesh Meena' })
+    expect(() => S().recordClosureException(id, 'self-approve attempt')).toThrow(/SEC-001/)     // dispatcher cannot approve
+    S().requestClosureException(id, 'Customer 3 site closed, return load agreed by phone')
+    expect(trip(id).exceptions).toHaveLength(0)                                                  // nothing recorded until approved
+    S().setRole('approver')
+    S().decideApproval(S().db.approvals.find(a => a.refId === id && a.type === 'closure_exception')!.id, 'approved', 'Agreed with the customer')
+    expect(trip(id).exceptions[0]).toMatchObject({ kind: 'closure', by: 'Rakesh Meena', approvedBy: 'Anita Sharma' })
     S().driverCloseTrip(id, km + 50)
     expect(trip(id).status).toBe('closed')
-    expect(S().db.audit.some(a => a.action === 'closure_exception_recorded')).toBe(true)
+    const acts = S().db.audit.filter(a => a.entityId === id).map(a => a.action)
+    expect(acts).toEqual(expect.arrayContaining(['closure_exception_requested', 'closure_exception_approved']))
   })
   it('inconsistent readings always block, even with an exception; KM over target is flagged (closureIssues)', () => {
     const id = ownTripOnPhone(); const km = startAndDeliver(id, 3); const t = trip(id)

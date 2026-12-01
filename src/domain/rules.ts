@@ -177,6 +177,7 @@ export function validateTyreFit(tyres: Tyre[], vehicle: Vehicle, tyre: Tyre, pos
   if (!TYRE_POSITIONS[vehicle.wheels].includes(position)) out.push({ code: 'BR-11', severity: 'block', message: `${position} is not a valid position on a ${vehicle.wheels}-wheeler` })
   if (tyre.status === 'fitted') out.push({ code: 'BR-11', severity: 'block', message: `${tyre.tyreNo} is already ACTIVE at ${tyre.position} on another vehicle/position. Remove it first` })
   if (tyre.status === 'scrapped') out.push({ code: 'BR-11', severity: 'block', message: `${tyre.tyreNo} is scrapped` })
+  if (tyre.status === 'retreading' || tyre.status === 'repair') out.push({ code: 'BR-11', severity: 'block', message: `${tyre.tyreNo} is out for ${tyre.status === 'repair' ? 'repair' : 'retreading'}; receive it back into store first` })
   const occ = tyres.find(t => t.status === 'fitted' && t.vehicleId === vehicle.id && t.position === position)
   if (occ) out.push({ code: 'BR-11', severity: 'block', message: `Position ${position} on ${vehicle.regNo} is occupied by ${occ.tyreNo}` })
   return out
@@ -208,7 +209,7 @@ export interface ClosureIssue { code: string; message: string; waivable: boolean
  * Trip closure control. Missing mandatory milestones / proofs block closure (BR-07) unless an approved
  * exception is recorded; inconsistent readings always block; KM above target is flagged (BR-06).
  */
-export function closureIssues(t: Trip, closingKm: number, expenses: Expense[], hasException: boolean): ClosureIssue[] {
+export function closureIssues(t: Trip, closingKm: number, expenses: Expense[], hasException: boolean, requireLoading = false): ClosureIssue[] {
   const out: ClosureIssue[] = []
   const push = (message: string, waivable: boolean, kind: 'block' | 'flag' = 'block', code = 'BR-07') =>
     out.push({ code, message, waivable, kind, effective: kind === 'block' && waivable && hasException ? 'flag' : kind })
@@ -217,6 +218,7 @@ export function closureIssues(t: Trip, closingKm: number, expenses: Expense[], h
     if (closingKm < t.openingKm) push(`Closing odometer ${closingKm} is below the opening reading ${t.openingKm}`, false, 'block', 'TRP-015')
     else if (closingKm < lastReading(t)) push(`Closing odometer ${closingKm} is below the last delivery reading ${lastReading(t)}`, false, 'block', 'TRP-016')
   }
+  if (requireLoading && !t.milestones.some(m => m.type === 'dispatch')) push('Loading / dispatch milestones are missing', true, 'block', 'TRP-011')
   const undelivered = t.stops.filter(s => s.status !== 'delivered')
   if (undelivered.length) push(`${undelivered.length} stop(s) not delivered: ${undelivered.map(s => s.city).join(', ')}`, true)
   for (const s of t.stops.filter(x => x.status === 'delivered')) {

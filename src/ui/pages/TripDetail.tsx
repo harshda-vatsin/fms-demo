@@ -73,6 +73,7 @@ export function TripDetail({ id }: { id: string }) {
         <Status value={trip.status} />{isDelayed(trip, now()) && <Badge tone="red">delayed</Badge>}<OwnershipBadge o={trip.ownership} />
         <Badge tone="gray">Sheet: {trip.sheetStatus}</Badge><Status value={trip.erpStatus} label={`ERP ${trip.erpStatus.replace('_', ' ')}`} />
         {trip.dcNo && <span className="text-xs font-mono text-slate-500">{trip.dcNo}{trip.origin === 'erp' ? ' · from ERP (simulated)' : ''}</span>}
+        {trip.origin === 'manual' && <Badge tone="amber">Manual entry (non-ERP)</Badge>}
         {vendor && <span className="text-xs text-slate-600">Vendor: <b data-testid="trip-vendor">{vendor.name}</b> ({vendor.code})</span>}
         <span className="text-xs text-slate-500">Load {trip.loadT} t · planned {fmtDateTime(trip.plannedStart)}</span>
       </div>
@@ -97,13 +98,13 @@ export function TripDetail({ id }: { id: string }) {
               {ovl.length > 0 && hard.length === 0 && <div><label className="label">Authorised exception: reason (BR-03)</label><input className="input" value={excReason} onChange={e => setExcReason(e.target.value)} data-testid="alloc-exception-reason" placeholder="Why is an overlapping allocation acceptable?" /></div>}
               <button className="btn-primary" disabled={!vehicleId || !driverId} data-testid="alloc-btn" onClick={() => { if (act(() => S.allocateTrip(trip.id, vehicleId, driverId, excReason))) { setVehicleId(''); setDriverId(''); setExcReason('') } }}>Allocate and notify driver</button>
             </>) : <div className="text-xs text-slate-500">{can(user.role, 'trip.allocate') ? 'Allocation is closed for this trip status.' : `Your role (${user.role}) cannot allocate.`}</div>}
-          {trip.exceptions.length > 0 && <div data-testid="exceptions-list"><div className="label">Recorded exceptions</div>{trip.exceptions.map(x => <div key={x.id} className="text-xs border border-slate-200 rounded px-2 py-1 mb-1"><Badge tone="amber">{x.kind}</Badge> {x.detail}<div className="text-slate-600">Reason: {x.reason} · {x.by} · {fmtDateTime(x.at)}</div></div>)}</div>}
+          {trip.exceptions.length > 0 && <div data-testid="exceptions-list"><div className="label">Recorded exceptions</div>{trip.exceptions.map(x => <div key={x.id} className="text-xs border border-slate-200 rounded px-2 py-1 mb-1"><Badge tone="amber">{x.kind}</Badge> {x.detail}<div className="text-slate-600">Reason: {x.reason} · requested by {x.by} · {fmtDateTime(x.at)}{x.approvedBy && <> · <b>approved by {x.approvedBy}</b></>}</div></div>)}</div>}
         </Section>
 
         <Section title="Unloading points and sequence (TRP-003, TRP-013)" testid="stops-panel">
           <table className="w-full text-xs" data-testid="stops-table"><thead><tr><Th>Seq</Th><Th>DC line</Th><Th>Customer</Th><Th>City</Th><Th>Status</Th><Th>Delivered</Th><Th>KM</Th><Th>Proof</Th></tr></thead>
             <tbody>{trip.stops.map(s => (
-              <tr key={s.id} data-testid="stop-row"><td className="td font-semibold">{s.seq}{s.originalSeq !== s.seq && <span className="text-amber-700"> (orig {s.originalSeq})</span>}</td><td className="td">{s.dcLine}</td><td className="td">{s.customer}</td><td className="td">{s.city}</td><td className="td"><Status value={s.status} /></td><td className="td">{s.deliveredAt ? fmtDateTime(s.deliveredAt) : '-'}</td><td className="td">{s.km ?? '-'}</td><td className="td">{s.photo ?? '-'}</td></tr>))}</tbody></table>
+              <tr key={s.id} data-testid="stop-row"><td className="td font-semibold">{s.seq}{s.originalSeq !== s.seq && <span className="text-amber-700"> (orig {s.originalSeq})</span>}</td><td className="td">{s.dcLine}</td><td className="td">{s.customer}</td><td className="td">{s.city}</td><td className="td"><Status value={s.status} /></td><td className="td">{s.deliveredAt ? fmtDateTime(s.deliveredAt) : '-'}</td><td className="td">{s.km ?? '-'}</td><td className="td">{s.photo ?? (s.status === 'delivered' ? <span className="text-red-700" data-testid="proof-missing">{s.proofNote ?? 'missing'}</span> : '-')}</td></tr>))}</tbody></table>
           {can(user.role, 'trip.seqchange') && trip.status !== 'closed' && trip.stops.length > 1 && (
             <div className="border-t border-slate-100 pt-3 space-y-2" data-testid="seq-panel">
               <div className="label">Request a sequence change (office only; needs reason + approval)</div>
@@ -168,8 +169,12 @@ export function TripDetail({ id }: { id: string }) {
 
         {trip.status !== 'closed' && can(user.role, 'trip.close') && (
           <Section title="Closure exception (BR-07)" testid="closure-panel">
-            <div className="text-xs text-slate-600">Closure needs the start odometer, every delivery with photo and KM, and expense bills. If one is genuinely missing, record an approved exception so the driver can close with it flagged.</div>
-            <div className="flex gap-2"><input className="input" placeholder="Reason for exception" value={closeExc} onChange={e => setCloseExc(e.target.value)} data-testid="closure-exc-reason" /><button className="btn-secondary whitespace-nowrap" data-testid="closure-exc-btn" onClick={() => { if (ok(() => S.recordClosureException(trip.id, closeExc))) setCloseExc('') }}>Record exception</button></div>
+            <div className="text-xs text-slate-600">Closure needs the start odometer, every delivery with photo and KM, and expense bills. If one is genuinely missing, an <b>approved exception</b> lets the driver close with it flagged. The approver and reason are recorded.</div>
+            {db.approvals.filter(a => a.refId === trip.id && a.type === 'closure_exception' && a.status === 'pending').map(a => <div key={a.id} className="text-xs rounded px-2 py-1 bg-amber-50 text-amber-800" data-testid="closure-exc-pending">Exception request pending with the Transport Manager ({a.id}): {a.reason}</div>)}
+            <div className="flex gap-2"><input className="input" placeholder="Reason for exception (mandatory)" value={closeExc} onChange={e => setCloseExc(e.target.value)} data-testid="closure-exc-reason" />
+              {can(user.role, 'approval.decide')
+                ? <button className="btn-primary whitespace-nowrap" data-testid="closure-exc-btn" onClick={() => { if (ok(() => S.recordClosureException(trip.id, closeExc))) setCloseExc('') }}>Approve and record</button>
+                : <button className="btn-secondary whitespace-nowrap" data-testid="closure-exc-btn" onClick={() => { if (ok(() => S.requestClosureException(trip.id, closeExc))) setCloseExc('') }}>Request approval</button>}</div>
           </Section>)}
 
         <Section title="Milestones (event time and sync time kept separate, BR-14)" testid="milestones">

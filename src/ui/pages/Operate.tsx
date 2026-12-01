@@ -20,6 +20,14 @@ export function TripsPage() {
   const S = useStore.getState()
   const at = now()
   const importOne = (dcId?: string) => { const t = act(() => S.importDc(dcId)); if (t) go(`/trips/${t.id}`) }
+  const [showManual, setShowManual] = useState(false)
+  const inDays = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); d.setHours(7, 0, 0, 0); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}T07:00` }
+  const [mf, setMf] = useState({ branch: 'JPR', ownership: 'own' as 'own' | 'hired', vehicleType: 'Truck 6W', loadT: '10', material: '', plannedStart: inDays(1), plannedKm: '300', reason: '', c1: '', t1: '', c2: '', t2: '' })
+  const submitManual = () => {
+    const stops = [{ customer: mf.c1, city: mf.t1 }, { customer: mf.c2, city: mf.t2 }]
+    const t = act(() => S.createManualTrip({ branch: mf.branch, ownership: mf.ownership, vehicleType: mf.vehicleType, loadT: Number(mf.loadT), material: mf.material, plannedStart: mf.plannedStart, plannedKm: Number(mf.plannedKm), stops, reason: mf.reason }))
+    if (t) { setShowManual(false); go(`/trips/${t.id}`) }
+  }
   const queue = db.offlineEvents.filter(e => e.status !== 'synced' || true).sort((a, b) => b.eventTime.localeCompare(a.eventTime))
   const conflicts = queue.filter(e => e.status === 'conflict' && !e.resolution)
   const veh = (id?: string) => db.vehicles.find(v => v.id === id)
@@ -29,7 +37,29 @@ export function TripsPage() {
   return (
     <div>
       <PageHeader title="Trips" subtitle="Trip register, ERP import, allocation, trip sheet and KM control. Click a trip to open it." reqs="TRP-001 · TRP-002 · TRP-003 · TRP-008 · TRP-020 · R-02"
-        actions={can(user.role, 'trip.create') && <button className="btn-primary" data-testid="import-erp-btn" onClick={() => importOne()}>Import from ERP (simulated)</button>} />
+        actions={can(user.role, 'trip.create') && <><button className="btn-secondary" data-testid="manual-trip-btn" onClick={() => setShowManual(!showManual)}>New manual trip</button><button className="btn-primary" data-testid="import-erp-btn" onClick={() => importOne()}>Import from ERP (simulated)</button></>} />
+      {showManual && can(user.role, 'trip.create') && (
+        <Card title="Authorised manual trip entry (no ERP delivery note)" className="mb-4">
+          <div className="p-4 space-y-3 text-sm" data-testid="manual-form">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+              <div><label className="label">Dispatch branch</label><select className="input" value={mf.branch} onChange={e => setMf({ ...mf, branch: e.target.value })} data-testid="mf-branch">{db.branches.map(b => <option key={b.code} value={b.code}>{b.name}</option>)}</select></div>
+              <div><label className="label">Ownership</label><select className="input" value={mf.ownership} onChange={e => setMf({ ...mf, ownership: e.target.value as 'own' | 'hired' })} data-testid="mf-ownership"><option value="own">Own</option><option value="hired">Hired</option></select></div>
+              <div><label className="label">Vehicle type</label><select className="input" value={mf.vehicleType} onChange={e => setMf({ ...mf, vehicleType: e.target.value })} data-testid="mf-vtype"><option>Truck 10W</option><option>Truck 6W</option><option>LCV</option></select></div>
+              <div><label className="label">Load (t)</label><input className="input" value={mf.loadT} onChange={e => setMf({ ...mf, loadT: e.target.value })} data-testid="mf-load" /></div>
+              <div><label className="label">Planned start</label><input type="datetime-local" className="input" value={mf.plannedStart} onChange={e => setMf({ ...mf, plannedStart: e.target.value })} data-testid="mf-start" /></div>
+              <div><label className="label">Planned KM</label><input className="input" value={mf.plannedKm} onChange={e => setMf({ ...mf, plannedKm: e.target.value })} data-testid="mf-km" /></div>
+              <div className="col-span-2"><label className="label">Material</label><input className="input" value={mf.material} onChange={e => setMf({ ...mf, material: e.target.value })} data-testid="mf-material" placeholder="e.g. uPVC pipes (urgent sample order)" /></div>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div><label className="label">Unloading point 1: customer</label><input className="input" value={mf.c1} onChange={e => setMf({ ...mf, c1: e.target.value })} data-testid="mf-c1" /></div>
+              <div><label className="label">City</label><input className="input" value={mf.t1} onChange={e => setMf({ ...mf, t1: e.target.value })} data-testid="mf-t1" /></div>
+              <div><label className="label">Unloading point 2 (optional): customer</label><input className="input" value={mf.c2} onChange={e => setMf({ ...mf, c2: e.target.value })} data-testid="mf-c2" /></div>
+              <div><label className="label">City</label><input className="input" value={mf.t2} onChange={e => setMf({ ...mf, t2: e.target.value })} data-testid="mf-t2" /></div>
+            </div>
+            <input className="input" placeholder="Authorisation reason (mandatory), e.g. approved by branch head, no DC raised yet" value={mf.reason} onChange={e => setMf({ ...mf, reason: e.target.value })} data-testid="mf-reason" />
+            <button className="btn-primary" data-testid="mf-submit" onClick={submitManual}>Create manual trip</button>
+          </div>
+        </Card>)}
       <Ribbon real="import, allocation rules, trip lifecycle, edits, KM approval and offline sync logic" mocked="the ERP delivery notes are seeded sample data; there is no Oracle connection" />
       <Tabs value={tab} onChange={setTab} tabs={[{ id: 'all', label: 'All trips', count: rows.length }, { id: 'dc', label: 'ERP DC inbox', count: db.erpDcs.filter(d => d.status === 'new').length }, { id: 'sync', label: 'Offline sync & exceptions', count: conflicts.length || undefined }]} />
       {tab === 'all' && (
@@ -185,68 +215,6 @@ export function AttendancePage() {
             { key: 's', header: 'Day status', render: x => <Status value={x.status} /> },
             { key: 'n', header: 'Note', render: x => x.note ?? '-' },
             { key: 'm', header: 'Marked by', render: x => x.markedBy },
-          ]} /></Card>
-      )}
-    </div>
-  )
-}
-
-export function ExpensesPage() {
-  const db = useScopedDb()
-  const [tab, setTab] = useState('all')
-  const [onlyEx, setOnlyEx] = useState(false)
-  const veh = (id?: string) => db.vehicles.find(v => v.id === id)
-  const trip = (id?: string) => db.trips.find(t => t.id === id)
-  const all = [...db.expenses].sort((a, b) => b.dateTime.localeCompare(a.dateTime))
-  const rows = all.filter(e => !onlyEx || e.flags.length > 0 || e.erpStatus === 'failed')
-  return (
-    <div>
-      <PageHeader title="Expenses" subtitle="FASTag, fuel and trip expenses with duplicate flags and ERP posting status." reqs="FLT-007 · FLT-008 · FLT-010 · TEX-001..009 · BR-08 · BR-10" />
-      <Ribbon real="duplicate detection, limits and trip/vehicle linkage rules are live" mocked="provider feeds and ERP posting responses are simulated" phase="capture, verify, approve, post and advance/settlement: Phases (c) and (d)" />
-      <Tabs value={tab} onChange={setTab} tabs={[{ id: 'all', label: 'Expense register', count: all.length }, { id: 'feed', label: 'Provider feed (FASTag / fuel card)', count: db.feed.length }, { id: 'adv', label: 'Advances', count: db.advances.length }]} />
-      {tab === 'all' && (
-        <Card>
-          <label className="flex items-center gap-2 px-3 pt-3 text-sm"><input type="checkbox" checked={onlyEx} onChange={e => setOnlyEx(e.target.checked)} data-testid="only-exceptions" /> Show exceptions only (duplicate, over limit, ERP failed)</label>
-          <DataTable testid="exp-table" rows={rows} pageSize={12} searchText={e => `${e.expNo} ${e.head} ${veh(e.vehicleId)?.regNo} ${trip(e.tripId)?.tripNo}`}
-            cols={[
-              { key: 'no', header: 'Exp. no.', render: e => <b className="font-mono text-xs">{e.expNo}</b> },
-              { key: 'dt', header: 'Date', sort: e => e.dateTime, render: e => fmtDateTime(e.dateTime) },
-              { key: 'head', header: 'Head', render: e => e.head },
-              { key: 'veh', header: 'Vehicle', render: e => veh(e.vehicleId)?.regNo ?? '-' },
-              { key: 'trip', header: 'Trip', render: e => trip(e.tripId)?.tripNo ?? <Badge tone="red">unlinked</Badge> },
-              { key: 'amt', header: 'Amount', sort: e => e.amount, className: 'text-right', render: e => fmtINR(e.amount) },
-              { key: 'st', header: 'Status', render: e => <Status value={e.status} /> },
-              { key: 'erp', header: 'ERP', render: e => <div><Status value={e.erpStatus} />{e.erpDocNo && <span className="ml-1 text-[10px] text-slate-400 font-mono">{e.erpDocNo}</span>}{e.erpError && <div className="text-[11px] text-red-700 mt-0.5 max-w-[220px]">{e.erpError}</div>}</div> },
-              { key: 'fl', header: 'Flags', render: e => <span className="flex gap-1">{e.flags.map(f => <Badge key={f} tone={f === 'DUPLICATE' ? 'red' : 'amber'}>{f.replace('_', ' ').toLowerCase()}</Badge>)}</span> },
-            ]} />
-        </Card>
-      )}
-      {tab === 'feed' && (
-        <Card><DataTable testid="feed-table" rows={[...db.feed].sort((a, b) => b.dateTime.localeCompare(a.dateTime))} pageSize={12}
-          cols={[
-            { key: 'type', header: 'Source', render: f => (f.type === 'fastag' ? 'FASTag' : 'Fuel card') },
-            { key: 'ref', header: 'Provider ref', render: f => <span className="font-mono text-xs">{f.ref}</span> },
-            { key: 'dt', header: 'Date', render: f => fmtDateTime(f.dateTime) },
-            { key: 'reg', header: 'Vehicle', render: f => f.regNo },
-            { key: 'where', header: 'Plaza / station', render: f => f.where },
-            { key: 'amt', header: 'Amount', className: 'text-right', render: f => fmtINR(f.amount) },
-            {
-              key: 'match', header: 'Reconciliation', render: f => {
-                if (f.matchedExpenseId) return <Status value="posted" label="imported" />
-                const m = matchFeedToTrip(db, f)
-                return m.trip ? <Badge tone="blue">matches {m.trip.tripNo}</Badge> : <Badge tone="red" title={f.note}>unmatched{!m.vehicle ? ' (unknown tag)' : ' (no trip)'}</Badge>
-              },
-            },
-          ]} /></Card>
-      )}
-      {tab === 'adv' && (
-        <Card><DataTable testid="adv-table" rows={db.advances} empty="No advances"
-          cols={[
-            { key: 'trip', header: 'Trip', render: a => trip(a.tripId)?.tripNo },
-            { key: 'drv', header: 'Driver', render: a => db.drivers.find(d => d.id === a.driverId)?.name },
-            { key: 'amt', header: 'Advance', className: 'text-right', render: a => fmtINR(a.amount) },
-            { key: 'ref', header: 'Payment ref', render: a => <span className="font-mono text-xs">{a.ref}</span> },
-            { key: 'st', header: 'Status', render: a => <Status value={a.status} /> },
           ]} /></Card>
       )}
     </div>

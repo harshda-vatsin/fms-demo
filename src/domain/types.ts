@@ -58,7 +58,7 @@ export interface Stop {
   id: string; seq: number; originalSeq: number; dcLine: string; customer: string; city: string
   address: string; lat: number; lng: number; qty: string
   status: 'pending' | 'arrived' | 'delivered' | 'skipped'
-  arrivedAt?: string; deliveredAt?: string; km?: number; photo?: string; podNo?: string; lastGps?: string
+  arrivedAt?: string; deliveredAt?: string; km?: number; photo?: string; podNo?: string; lastGps?: string; proofNote?: string
 }
 export interface Milestone {
   id: string; type: 'trip_start' | 'loading_arrival' | 'loading_done' | 'dispatch' | 'stop_arrival' | 'stop_delivery' | 'return' | 'trip_close'
@@ -118,7 +118,7 @@ export interface Advance {
 // ---------- Approvals ----------
 export type ApprovalType =
   | 'km_extension' | 'trip_edit' | 'stop_sequence' | 'allocation_exception' | 'expense_over_limit'
-  | 'expense_reversal' | 'stock_adjustment' | 'stock_clearance' | 'job_card_estimate' | 'advance_settlement'
+  | 'expense_reversal' | 'stock_adjustment' | 'stock_clearance' | 'job_card_estimate' | 'advance_settlement' | 'closure_exception'
 export interface Decision { at: string; by: string; role: Role | 'driver' | 'system'; action: 'submitted' | 'approved' | 'rejected' | 'returned' | 'delegated' | 'commented'; comment: string; attachment?: string }
 export interface Approval {
   id: string; type: ApprovalType; refId: string; refLabel: string; requestedBy: string; requestedAt: string
@@ -153,13 +153,14 @@ export interface JobCard {
   openedAt: string; technician: string; status: JobCardStatus; expectedAt: string; estimate: number
   labour: { id: string; op: string; hrs: number; rate: number }[]
   parts: { id: string; itemId: string; qty: number; rate: number; txnId: string }[]
-  closedAt?: string; maintenanceId?: string
+  closedAt?: string; maintenanceId?: string; approvalId?: string
 }
 export interface Item { id: string; code: string; name: string; category: string; uom: string; reorderLevel: number; store: string; active: boolean; rate: number }
 export interface StockTxn {
   id: string; itemId: string; type: 'receipt' | 'issue' | 'return' | 'transfer' | 'adjust_in' | 'adjust_out' | 'clearance'
   qty: number; rate: number; date: string; ref: string; jobCardId?: string; vehicleId?: string
   by: string; reason?: string; approvalId?: string; status: 'posted' | 'pending_approval' | 'rejected'
+  postingRef?: string; reasonCode?: string; evidence?: string[]
 }
 
 // ---------- Integrations / API ----------
@@ -180,7 +181,7 @@ export interface Webhook { id: string; event: string; url: string; status: 'acti
 // ---------- Offline / driver app ----------
 export interface OfflineEvent {
   id: string; deviceId: string; driverId: string; tripId?: string
-  kind: 'trip_start' | 'stop_delivery' | 'odometer' | 'expense' | 'trip_close' | 'attendance'
+  kind: 'trip_start' | 'stop_delivery' | 'odometer' | 'expense' | 'trip_close' | 'attendance' | 'loading_arrival' | 'loading_done' | 'dispatch'
   summary: string; payload: Record<string, string | number>
   eventTime: string; syncTime?: string; status: 'pending' | 'synced' | 'failed' | 'conflict' | 'duplicate_suppressed'
   idempotencyKey: string; attempts: number; error?: string; baseVersion?: number
@@ -214,6 +215,9 @@ export interface Settings {
   geoRadiusM: number
   expenseLimits: Record<string, number>      // per expense head (TEX-004)
   approvalThresholds: { stockAdjustment: number; stockClearance: number; expenseOverLimit: number }
+  reminderDays: number[]                     // document-expiry reminder thresholds (FLT-004)
+  jobCardApprovalLimit: number               // estimates above this need approval (WS-003)
+  requireLoadingMilestones: boolean          // when true, dispatch must be recorded before delivery and closure (TRP-011)
 }
 
 export interface Db {

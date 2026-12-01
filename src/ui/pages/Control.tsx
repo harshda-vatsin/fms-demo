@@ -9,7 +9,7 @@ import { go, useRoute } from '../router'
 const TYPE_LABEL: Record<string, string> = {
   km_extension: 'KM extension', trip_edit: 'Trip-sheet edit', stop_sequence: 'Stop-sequence change', allocation_exception: 'Allocation exception',
   expense_over_limit: 'Over-limit expense', expense_reversal: 'Expense reversal', stock_adjustment: 'Stock adjustment', stock_clearance: 'Stock clearance',
-  job_card_estimate: 'Job-card estimate', advance_settlement: 'Advance settlement',
+  job_card_estimate: 'Job-card estimate', advance_settlement: 'Advance settlement', closure_exception: 'Closure exception',
 }
 
 export function ApprovalsPage() {
@@ -164,6 +164,8 @@ export function IntegrationsPage() {
 export function SettingsPage() {
   const s = useStore(x => x.settings), setDemoDate = useStore(x => x.setDemoDate), update = useStore(x => x.updateSettings), reset = useStore(x => x.reset)
   const [date, setDate] = useState(s.demoDate ?? '')
+  const advance = useStore(x => x.advanceClock)
+  const [rem, setRem] = useState(s.reminderDays.join(', '))
   return (
     <div className="max-w-3xl">
       <PageHeader title="Settings" subtitle="Demo controls and policy configuration." reqs="BR-01 · FLT-005 · TEX-004" />
@@ -184,6 +186,21 @@ export function SettingsPage() {
           <div><label className="label">Expiring document policy</label>
             <select className="input" value={s.expiringDocPolicy} data-testid="expiring-policy" onChange={e => update({ expiringDocPolicy: e.target.value as 'warn' | 'block' })}><option value="warn">Warn</option><option value="block">Block</option></select></div>
           <div><label className="label">Expired documents</label><div className="py-1.5"><Badge tone="red">Always block</Badge></div></div>
+        </div>
+      </Card>
+      <Card title="Move the clock without re-seeding" className="mt-4">
+        <div className="p-4 space-y-2 text-sm">
+          <p className="text-slate-600">Applying a demo date re-seeds everything relative to it. These buttons instead keep the data and move time forward, so documents genuinely expire and reminders fire.</p>
+          <div className="flex gap-2"><button className="btn-secondary" data-testid="advance-7" onClick={() => advance(7)}>+7 days</button><button className="btn-secondary" data-testid="advance-30" onClick={() => advance(30)}>+30 days</button><button className="btn-secondary" data-testid="advance-90" onClick={() => advance(90)}>+90 days</button></div>
+        </div>
+      </Card>
+      <Card title="Reminders, approval limits and driver-flow policy" className="mt-4">
+        <div className="p-4 grid sm:grid-cols-2 gap-4 text-sm">
+          <div><label className="label">Document reminder thresholds (days, comma separated)</label><div className="flex gap-2"><input className="input" value={rem} onChange={e => setRem(e.target.value)} data-testid="reminder-days" /><button className="btn-secondary" data-testid="reminder-save" onClick={() => { const n = rem.split(',').map(x => Number(x.trim())).filter(x => x > 0); if (n.length) update({ reminderDays: n.sort((a, b) => b - a) }) }}>Save</button></div></div>
+          <div><label className="label">Job-card estimate needing approval above (₹)</label><input type="number" className="input" value={s.jobCardApprovalLimit} onChange={e => update({ jobCardApprovalLimit: Math.max(0, Number(e.target.value)) })} data-testid="jc-limit" /></div>
+          <div><label className="label">Stock adjustment needing approval above (₹)</label><input type="number" className="input" value={s.approvalThresholds.stockAdjustment} onChange={e => update({ approvalThresholds: { ...s.approvalThresholds, stockAdjustment: Math.max(0, Number(e.target.value)) } })} data-testid="adj-limit" /></div>
+          <div><label className="label">Stock clearance needing approval above (₹)</label><input type="number" className="input" value={s.approvalThresholds.stockClearance} onChange={e => update({ approvalThresholds: { ...s.approvalThresholds, stockClearance: Math.max(0, Number(e.target.value)) } })} data-testid="clr-limit" /></div>
+          <label className="flex items-center gap-2 sm:col-span-2"><input type="checkbox" checked={s.requireLoadingMilestones} onChange={e => update({ requireLoadingMilestones: e.target.checked })} data-testid="req-loading" /> Require loading and dispatch before the first delivery and before closure (TRP-011)</label>
         </div>
       </Card>
       <Card title="Expense limits (per head)" className="mt-4">

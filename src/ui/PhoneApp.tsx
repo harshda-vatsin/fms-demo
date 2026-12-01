@@ -150,7 +150,8 @@ function SyncTab({ driverId }: { driverId: string }) {
 
 function TripScreen({ driverId, tripId, onBack }: { driverId: string; tripId: string; onBack: () => void }) {
   const db = useStore(s => s.db)
-  const { driverStartTrip, driverDeliverStop, driverCloseTrip, driverTryReorder } = useStore.getState()
+  const { driverStartTrip, driverDeliverStop, driverCloseTrip, driverTryReorder, driverLoading } = useStore.getState()
+  const requireLoading = useStore(s => s.settings.requireLoadingMilestones)
   const phone = useStore(s => s.phone)
   const t = overlayTrip(db, driverId, tripId, phone.online ? undefined : phone.snapshot?.find(x => x.id === tripId)) as Trip
   const v = db.vehicles.find(x => x.id === t.vehicleId)!
@@ -160,8 +161,11 @@ function TripScreen({ driverId, tripId, onBack }: { driverId: string; tripId: st
   const [delKm, setDelKm] = useState('')
   const [photo, setPhoto] = useState('')
   const [closeKm, setCloseKm] = useState('')
+  const [loadKm, setLoadKm] = useState(''), [loadPhoto, setLoadPhoto] = useState('')
+  const [noPhoto, setNoPhoto] = useState(false), [noPhotoReason, setNoPhotoReason] = useState('')
   const pendingStops = new Set(db.offlineEvents.filter(e => e.driverId === driverId && e.kind === 'stop_delivery' && e.status !== 'synced' && !e.resolution).map(e => String(e.payload.stopId)))
-  const issues = t.status === 'delivered' ? closureIssues(t, Number(closeKm) || 0, db.expenses, t.exceptions.some(x => x.kind === 'closure')) : []
+  const issues = t.status === 'delivered' ? closureIssues(t, Number(closeKm) || 0, db.expenses, t.exceptions.some(x => x.kind === 'closure'), requireLoading) : []
+  const loadStep = t.milestones.some(m => m.type === 'dispatch') ? 3 : t.milestones.some(m => m.type === 'loading_done') ? 2 : t.milestones.some(m => m.type === 'loading_arrival') ? 1 : 0
   const blocked = issues.some(i => i.effective === 'block')
 
   return (
@@ -181,7 +185,7 @@ function TripScreen({ driverId, tripId, onBack }: { driverId: string; tripId: st
           <div key={s.id} className={`flex gap-2 py-1.5 border-t border-slate-100 ${next?.id === s.id ? 'bg-amber-50 -mx-1 px-1 rounded' : ''}`} data-testid="ph-stop">
             <div className="w-5 h-5 shrink-0 rounded-full bg-slate-800 text-white text-[10px] flex items-center justify-center">{s.seq}</div>
             <div className="flex-1 min-w-0"><div className="font-semibold truncate">{s.customer}</div><div className="text-slate-500">{s.city} · DC line {s.dcLine} · {s.qty}</div>
-              {s.status === 'delivered' && <div className="text-[10px] text-emerald-700">Delivered {fmtDateTime(s.deliveredAt)} · +{s.km} km · {s.photo}{pendingStops.has(s.id) && <b className="text-amber-700"> · pending sync</b>}</div>}</div>
+              {s.status === 'delivered' && <div className="text-[10px] text-emerald-700">Delivered {fmtDateTime(s.deliveredAt)} · +{s.km} km · {s.photo ?? <b className="text-red-700">{s.proofNote ?? 'no photo'}</b>}{pendingStops.has(s.id) && <b className="text-amber-700"> · pending sync</b>}</div>}</div>
             <Status value={s.status} />
           </div>))}
         <button className="btn-secondary btn-sm w-full mt-1.5" data-testid="ph-reorder-try" onClick={() => run(() => driverTryReorder(t.id))}>Try to reorder stops</button>
@@ -196,6 +200,21 @@ function TripScreen({ driverId, tripId, onBack }: { driverId: string; tripId: st
           <button className="btn-primary w-full" data-testid="ph-start" onClick={() => run(() => driverStartTrip(t.id, Number(openKm)))}>Start trip</button>
         </div>)}
 
+      {t.status === 'started' && (
+        <div className="rounded-lg border border-slate-200 p-2 space-y-1.5" data-testid="ph-loading">
+          <b>Loading and dispatch</b>
+          <div className="text-[10px] text-slate-500" data-testid="ph-load-step">{['Step 1 of 3: arrive at the loading point', 'Step 2 of 3: loading complete (start-load KM and photo)', 'Step 3 of 3: dispatch (document photo)', 'Dispatched ✓'][loadStep]}</div>
+          {loadStep === 0 && <button className="btn-secondary w-full" data-testid="ph-arrive" onClick={() => run(() => driverLoading(t.id, 'loading_arrival', undefined, ''))}>Arrived at loading point</button>}
+          {loadStep === 1 && (<>
+            <input className="input" inputMode="numeric" placeholder={`Start-load odometer (≥ ${lastReading(t)})`} value={loadKm} onChange={e => setLoadKm(e.target.value)} data-testid="ph-load-km" />
+            <button className={loadPhoto ? 'btn-secondary w-full' : 'btn-secondary w-full border-dashed'} data-testid="ph-load-photo" onClick={() => setLoadPhoto(`LOAD_${t.tripNo}.jpg`)}>{loadPhoto ? `📷 ${loadPhoto}` : '📷 Capture loading photo (simulated)'}</button>
+            <button className="btn-primary w-full" data-testid="ph-load-done" onClick={() => { if (run(() => driverLoading(t.id, 'loading_done', Number(loadKm), loadPhoto))) { setLoadKm(''); setLoadPhoto('') } }}>Loading complete</button></>)}
+          {loadStep === 2 && (<>
+            <button className={loadPhoto ? 'btn-secondary w-full' : 'btn-secondary w-full border-dashed'} data-testid="ph-disp-photo" onClick={() => setLoadPhoto(`DISPATCH_${t.tripNo}.jpg`)}>{loadPhoto ? `📷 ${loadPhoto}` : '📷 Capture dispatch document (simulated)'}</button>
+            <button className="btn-primary w-full" data-testid="ph-dispatch" onClick={() => { if (run(() => driverLoading(t.id, 'dispatch', undefined, loadPhoto))) setLoadPhoto('') }}>Dispatch</button></>)}
+          {requireLoading && loadStep < 3 && <div className="text-[10px] text-amber-700">Dispatch is mandatory before the first delivery (policy ON).</div>}
+        </div>)}
+
       {(t.status === 'started' || t.status === 'in_transit') && next && (
         <div className="rounded-lg border-2 border-amber-300 p-2 space-y-1.5">
           <b>Next stop: {next.city}</b>
@@ -203,8 +222,10 @@ function TripScreen({ driverId, tripId, onBack }: { driverId: string; tripId: st
           <label className="label">Odometer at delivery (≥ {lastReading(t)})</label>
           <input className="input" inputMode="numeric" value={delKm} onChange={e => setDelKm(e.target.value)} data-testid="ph-del-km" />
           <button className={photo ? 'btn-secondary w-full' : 'btn-secondary w-full border-dashed'} data-testid="ph-photo" onClick={() => setPhoto(`POD_${next.dcLine}_${t.tripNo}.jpg`)}>{photo ? `📷 ${photo}` : '📷 Capture delivery photo (simulated)'}</button>
+          <button className="text-[10px] text-brand-600 underline" data-testid="ph-nophoto-toggle" onClick={() => { setNoPhoto(!noPhoto); setPhoto('') }}>{noPhoto ? 'Capture a photo instead' : 'Photo not possible?'}</button>
+          {noPhoto && <input className="input" placeholder="Why can't a photo be taken? (flagged for the office)" value={noPhotoReason} onChange={e => setNoPhotoReason(e.target.value)} data-testid="ph-nophoto-reason" />}
           <div className="text-[10px] text-slate-400">GPS {next.lat.toFixed(4)}, {next.lng.toFixed(4)} (simulated) · time captured on confirm</div>
-          <button className="btn-primary w-full" data-testid="ph-deliver" onClick={() => { if (run(() => driverDeliverStop(t.id, next.id, Number(delKm), photo))) { setDelKm(''); setPhoto('') } }}>Confirm delivery</button>
+          <button className="btn-primary w-full" data-testid="ph-deliver" onClick={() => { if (run(() => driverDeliverStop(t.id, next.id, Number(delKm), photo, noPhoto ? noPhotoReason : undefined))) { setDelKm(''); setPhoto(''); setNoPhoto(false); setNoPhotoReason('') } }}>Confirm delivery</button>
         </div>)}
 
       {t.status === 'delivered' && (

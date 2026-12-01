@@ -4,7 +4,7 @@
 import { RuleError, closureIssues, geoCheck, lastReading, nextStop, stopSig } from './rules'
 import type { Db, Expense, OfflineEvent, Settings, Trip } from './types'
 
-export interface ApplyCtx { by: string; expenses: Expense[]; skipSeqCheck?: boolean }
+export interface ApplyCtx { by: string; expenses: Expense[]; skipSeqCheck?: boolean; requireLoading?: boolean }
 
 export function applyEventToTrip(trip: Trip, e: OfflineEvent, syncTime: string | undefined, ctx: ApplyCtx): Trip {
   const t = structuredClone(trip)
@@ -30,18 +30,42 @@ export function applyEventToTrip(trip: Trip, e: OfflineEvent, syncTime: string |
       if (!ctx.skipSeqCheck && next && next.id !== stop.id) throw new RuleError('TRP-012', `Deliver in DC sequence: the next stop is ${next.city}`)
       const km = Number(p.km)
       if (!Number.isFinite(km) || km < lastReading(t)) throw new RuleError('TRP-016', `Odometer ${p.km} is below the last reading ${lastReading(t)}`)
-      if (!p.photo) throw new RuleError('TRP-012', 'Delivery proof photo is required')
+      if (!p.photo && !p.noPhotoReason) throw new RuleError('TRP-012', 'Delivery proof photo is required (or a reason why it cannot be captured)')
+      if (ctx.requireLoading && !t.milestones.some(m => m.type === 'dispatch')) throw new RuleError('TRP-011', 'Record loading complete and dispatch before the first delivery')
       stop.status = 'delivered'; stop.deliveredAt = e.eventTime; stop.arrivedAt = stop.arrivedAt ?? e.eventTime
-      stop.km = km - t.openingKm; stop.photo = String(p.photo); stop.lastGps = String(p.gps ?? ''); stop.podNo = `POD-${e.id.slice(-4)}`
+      stop.km = km - t.openingKm; stop.photo = p.photo ? String(p.photo) : undefined; stop.lastGps = String(p.gps ?? ''); stop.podNo = `POD-${e.id.slice(-4)}`
+      stop.proofNote = p.photo ? undefined : `Photo not captured: ${p.noPhotoReason}`
       t.status = t.stops.every(s => s.status === 'delivered') ? 'delivered' : 'in_transit'
-      ms('stop_delivery', { stopId: stop.id, km, photo: String(p.photo) })
+      ms('stop_delivery', { stopId: stop.id, km, photo: p.photo ? String(p.photo) : undefined })
+      break
+    }
+    case 'loading_arrival': {
+      if (t.status !== 'started' && t.status !== 'in_transit') throw new RuleError('TRP-011', 'Start the trip before recording loading')
+      if (t.milestones.some(m => m.type === 'loading_arrival')) throw new RuleError('TRP-020', 'Arrival at the loading point is already recorded')
+      ms('loading_arrival', { photo: p.photo ? String(p.photo) : undefined })
+      break
+    }
+    case 'loading_done': {
+      if (!t.milestones.some(m => m.type === 'loading_arrival')) throw new RuleError('TRP-011', 'Record arrival at the loading point first')
+      if (t.milestones.some(m => m.type === 'loading_done')) throw new RuleError('TRP-020', 'Loading is already recorded as complete')
+      const km = Number(p.km)
+      if (!Number.isFinite(km) || km < lastReading(t)) throw new RuleError('TRP-011', `Start-load odometer ${p.km} is below the last reading ${lastReading(t)}`)
+      if (!p.photo) throw new RuleError('TRP-011', 'Loading photo / document is required')
+      ms('loading_done', { km, photo: String(p.photo) })
+      break
+    }
+    case 'dispatch': {
+      if (!t.milestones.some(m => m.type === 'loading_done')) throw new RuleError('TRP-011', 'Record loading complete before dispatch')
+      if (t.milestones.some(m => m.type === 'dispatch')) throw new RuleError('TRP-020', 'Dispatch is already recorded')
+      if (!p.photo) throw new RuleError('TRP-011', 'Dispatch document / photo is required')
+      ms('dispatch', { photo: String(p.photo) })
       break
     }
     case 'trip_close': {
       const km = Number(p.closingKm)
       if (!Number.isFinite(km)) throw new RuleError('TRP-015', 'Final odometer is required')
       const hasExc = t.exceptions.some(x => x.kind === 'closure')
-      const blocks = closureIssues(t, km, ctx.expenses, hasExc).filter(i => i.effective === 'block')
+      const blocks = closureIssues(t, km, ctx.expenses, hasExc, !!ctx.requireLoading).filter(i => i.effective === 'block')
       if (blocks.length) throw new RuleError('BR-07', blocks.map(b => b.message).join(' · '))
       t.status = 'closed'; t.sheetStatus = 'open'; t.closingKm = km; t.closedAt = e.eventTime
       ms('trip_close', { km })
@@ -84,7 +108,11 @@ export function applyEventToDb(d: Db, s: Settings, e: OfflineEvent, syncTime: st
   }
   const idx = d.trips.findIndex(t => t.id === e.tripId)
   if (idx < 0) throw new RuleError('TRP-020', 'Trip not found')
-  d.trips[idx] = applyEventToTrip(d.trips[idx], e, syncTime, { by, expenses: d.expenses, skipSeqCheck })
+  d.trips[idx] = applyEventToTrip(d.trips[idx], e, syncTime, { by, expenses: d.expenses, skipSeqCheck, requireLoading: s.requireLoadingMilestones })
+  if (e.kind === 'trip_close') {   // the vehicle master odometer follows the closed trip (feeds tyre KM and maintenance due)
+    const v = d.vehicles.find(x => x.id === d.trips[idx].vehicleId), km = Number(e.payload.closingKm)
+    if (v && km > v.odometer) v.odometer = km
+  }
   return e.summary
 }
 

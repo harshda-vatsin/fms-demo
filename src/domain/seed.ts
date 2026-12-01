@@ -19,6 +19,7 @@ export function defaultSettings(): Settings {
       'Permit / Entry Fee': 1500, 'Repair / Breakdown': 5000, Accommodation: 1500, Other: 500,
     },
     approvalThresholds: { stockAdjustment: 5000, stockClearance: 10000, expenseOverLimit: 0 },
+    reminderDays: [30, 15, 7], jobCardApprovalLimit: 10000, requireLoadingMilestones: false,
   }
 }
 
