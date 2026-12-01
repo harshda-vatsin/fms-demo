@@ -179,6 +179,7 @@ export function seedDb(T: string): Db {
   for (let off = -6; off <= 0; off++) {
     const date = addDays(T, off)
     for (const d of drivers) {
+      if (off === 0 && d.id === 'D-11') continue          // not yet marked today: demo driver for self-attendance (DEMO-03)
       let status: Attendance['status'] = 'present'
       if (off === 0 && d.id === 'D-06') status = 'leave'
       else if (off === 0 && d.id === 'D-09') status = 'absent'

@@ -8,6 +8,7 @@ import { AttendancePage, ExpensesPage, TripsPage } from './pages/Operate'
 import { FleetPage, InventoryPage, MaintenancePage, WorkshopPage } from './pages/FleetPages'
 import { ApprovalsPage, AuditPage, IntegrationsPage, ReportsPage, SettingsPage } from './pages/Control'
 import { AiPage, CoveragePage, DemoPage } from './pages/Later'
+import { TripDetail } from './pages/TripDetail'
 
 function Restricted({ route }: { route: string }) {
   const role = useStore(s => s.user.role)
@@ -32,7 +33,7 @@ export function App() {
   if (!routeAllowed(role, route)) page = <Restricted route={route} />
   else switch (base) {
     case '/dashboard': page = <Dashboard />; break
-    case '/trips': page = <TripsPage />; break
+    case '/trips': { const tid = route.split('/').filter(Boolean)[1]; page = tid ? <TripDetail id={tid} /> : <TripsPage />; break }
     case '/attendance': page = <AttendancePage />; break
     case '/expenses': page = <ExpensesPage />; break
     case '/fleet': page = <FleetPage />; break

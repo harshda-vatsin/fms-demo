@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { act, useScopedDb, useStore } from '../../store'
 import { can } from '../../domain/permissions'
-import { fmtDateTime, fmtINR, today } from '../../lib/clock'
+import { fmtDateTime, fmtINR, fmtNum, today } from '../../lib/clock'
+import { kmStatus } from '../../domain/rules'
 import { Badge, Card, DataTable, PageHeader, Ribbon, Status } from '../components/ui'
-import { go } from '../router'
+import { go, useRoute } from '../router'
 
 const TYPE_LABEL: Record<string, string> = {
   km_extension: 'KM extension', trip_edit: 'Trip-sheet edit', stop_sequence: 'Stop-sequence change', allocation_exception: 'Allocation exception',
@@ -57,25 +58,64 @@ export function ApprovalsPage() {
   )
 }
 
-const REPORTS: [string, string, 'dashboard' | 'phase-d' | 'defined'][] = [
+const REPORTS: [string, string, 'dashboard' | 'live' | 'phase-d' | 'defined'][] = [
   ['R-01', 'Daily transport dashboard', 'dashboard'], ['R-02', 'Trip sheet register', 'phase-d'], ['R-03', 'Trip edit / amendment report', 'defined'],
   ['R-04', 'Driver attendance and availability', 'defined'], ['R-05', 'Vehicle attendance / availability', 'defined'], ['R-06', 'Driver performance', 'defined'],
-  ['R-07', 'Vehicle utilisation', 'defined'], ['R-08', 'Kilometre variance and extension', 'phase-d'], ['R-09', 'FASTag MIS', 'defined'], ['R-10', 'Fuel MIS', 'phase-d'],
+  ['R-07', 'Vehicle utilisation', 'defined'], ['R-08', 'Kilometre variance and extension', 'live'], ['R-09', 'FASTag MIS', 'defined'], ['R-10', 'Fuel MIS', 'phase-d'],
   ['R-11', 'Vehicle expense MIS', 'defined'], ['R-12', 'Statutory compliance dashboard', 'defined'], ['R-13', 'Maintenance and downtime', 'defined'],
   ['R-14', 'Accident / incident report', 'defined'], ['R-15', 'Tyre lifecycle report', 'defined'], ['R-16', 'Workshop job card report', 'defined'],
   ['R-17', 'Inventory stock report', 'defined'], ['R-18', 'Inventory consumption report', 'defined'], ['R-19', 'Stock adjustment and clearance report', 'defined'],
   ['R-20', 'Trip cost / fleet cost MIS', 'phase-d'], ['R-21', 'Own vs hired comparison', 'phase-d'], ['R-22', 'Exception and pending action report', 'defined'], ['R-23', 'Management MIS', 'defined'],
 ]
+/** R-08 Kilometre variance and extension: target vs actual vs approved, with the approval trail. */
+function ReportR08() {
+  const db = useScopedDb()
+  const rows = db.trips.filter(t => t.vehicleId && (t.approvedExtraKm > 0 || db.approvals.some(a => a.refId === t.id && a.type === 'km_extension') || kmStatus(t, false).excess > 0))
+    .map(t => {
+      const reqs = db.approvals.filter(a => a.refId === t.id && a.type === 'km_extension')
+      const last = reqs[0]
+      const pend = reqs.some(a => a.status === 'pending')
+      const k = kmStatus(t, pend)
+      return { id: t.id, trip: t, k, last, reqs }
+    }).sort((a, b) => b.k.excess - a.k.excess)
+  const tot = rows.reduce((s, r) => ({ target: s.target + r.trip.targetKm, extra: s.extra + r.trip.approvedExtraKm, actual: s.actual + (r.k.actual ?? 0), excess: s.excess + r.k.excess }), { target: 0, extra: 0, actual: 0, excess: 0 })
+  return (
+    <div>
+      <button className="text-xs text-brand-600 mb-2" onClick={() => go('/reports')} data-testid="back-reports">‹ All reports</button>
+      <PageHeader title="R-08 Kilometre variance and extension" subtitle="Target KM vs actual KM, excess KM, extension requests, reasons, approvers and pending approvals." reqs="R-08 · TRP-017 · BR-06" />
+      <Ribbon real="every figure is computed from trips and approvals" mocked="none" phase="filters and Excel/PDF export arrive in Phase (d)" />
+      <Card><DataTable testid="r08-table" rows={rows} pageSize={15} empty="No trips with KM variance or extension requests"
+        cols={[
+          { key: 'trip', header: 'Trip', render: r => <button className="font-semibold text-brand-700 hover:underline" onClick={() => go(`/trips/${r.trip.id}`)}>{r.trip.tripNo}</button> },
+          { key: 'veh', header: 'Vehicle', className: 'whitespace-nowrap', render: r => db.vehicles.find(v => v.id === r.trip.vehicleId)?.regNo },
+          { key: 'tg', header: 'Target KM', className: 'text-right', render: r => fmtNum(r.trip.targetKm) },
+          { key: 'ap', header: 'Approved extra KM', className: 'text-right', render: r => fmtNum(r.trip.approvedExtraKm) },
+          { key: 'al', header: 'Allowed KM', className: 'text-right', render: r => fmtNum(r.k.allowed) },
+          { key: 'ac', header: 'Actual KM', className: 'text-right', render: r => (r.k.actual != null ? fmtNum(r.k.actual) : '-') },
+          { key: 'ex', header: 'Excess over allowed', className: 'text-right', render: r => (r.k.excess ? <b className="text-red-700">{fmtNum(r.k.excess)}</b> : '0') },
+          { key: 'st', header: 'KM status', render: r => (r.k.state === 'overrun' ? <Badge tone="red">overrun, no extension</Badge> : r.k.state === 'extension_pending' ? <Badge tone="amber">extension pending</Badge> : r.k.state === 'extension_approved' ? <Badge tone="green">within approved extension</Badge> : <Badge tone="green">within target</Badge>) },
+          { key: 'rq', header: 'Requested KM', className: 'text-right', render: r => (r.last ? `+${String(r.last.details['Requested additional KM'])}` : '-') },
+          { key: 'rs', header: 'Reason', render: r => r.last?.reason ?? '-' },
+          { key: 'by', header: 'Requested by', render: r => r.last?.requestedBy ?? '-' },
+          { key: 'dc', header: 'Approver decision', render: r => { const h = r.last?.history.at(-1); return r.last ? (r.last.status === 'pending' ? <Badge tone="amber">pending with Transport Manager</Badge> : <span><Status value={r.last.status} /> <span className="text-xs text-slate-500">{h?.by} · {fmtDateTime(h?.at)}{h?.comment ? ` · "${h.comment}"` : ''}</span></span>) : '-' } },
+        ]} /></Card>
+      <div className="mt-3 text-sm text-slate-600" data-testid="r08-totals">Totals: target {fmtNum(tot.target)} · approved extra {fmtNum(tot.extra)} · actual {fmtNum(tot.actual)} · excess over allowed <b>{fmtNum(tot.excess)}</b></div>
+    </div>
+  )
+}
+
 export function ReportsPage() {
+  const route = useRoute()
+  if (route.startsWith('/reports/R-08')) return <ReportR08 />
   return (
     <div>
       <PageHeader title="Reports" subtitle="Role-based standard reports with filters, drill-down and Excel/PDF export." reqs="RPT-001 · R-01..R-23" />
-      <Ribbon real="R-01 is live on the Dashboard" phase="R-02, R-08, R-10, R-20, R-21 become working reports with export in Phase (d); the rest stay listed as defined, not built" />
+      <Ribbon real="R-01 (Dashboard) and R-08 are live" phase="R-02, R-10, R-20, R-21 become working reports and export is added in Phase (d); the rest stay listed as defined, not built" />
       <Card><DataTable testid="reports-table" rows={REPORTS.map(([id, name, state]) => ({ id, name, state }))} pageSize={25}
         cols={[
           { key: 'id', header: 'ID', render: r => <b className="font-mono">{r.id}</b> }, { key: 'n', header: 'Report', render: r => r.name },
-          { key: 's', header: 'Demo status', render: r => (r.state === 'dashboard' ? <Badge tone="green">Live on Dashboard</Badge> : r.state === 'phase-d' ? <Badge tone="blue">Working report, Phase (d)</Badge> : <Badge tone="gray">Defined, not built in demo</Badge>) },
-          { key: 'a', header: '', render: r => (r.state === 'dashboard' ? <button className="btn-secondary btn-sm" onClick={() => go('/dashboard')}>Open</button> : null) },
+          { key: 's', header: 'Demo status', render: r => (r.state === 'dashboard' ? <Badge tone="green">Live on Dashboard</Badge> : r.state === 'live' ? <Badge tone="green">Live (export in Phase d)</Badge> : r.state === 'phase-d' ? <Badge tone="blue">Working report, Phase (d)</Badge> : <Badge tone="gray">Defined, not built in demo</Badge>) },
+          { key: 'a', header: '', render: r => (r.state === 'dashboard' ? <button className="btn-secondary btn-sm" onClick={() => go('/dashboard')}>Open</button> : r.state === 'live' ? <button className="btn-secondary btn-sm" data-testid={`open-${r.id}`} onClick={() => go(`/reports/${r.id}`)}>Open</button> : null) },
         ]} /></Card>
     </div>
   )

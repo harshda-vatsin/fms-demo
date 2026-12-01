@@ -68,7 +68,7 @@ export interface SeqRevision {
   id: string; requestedBy: string; at: string; reason: string
   originalOrder: string[]; revisedOrder: string[]; approvalId: string; status: 'pending' | 'approved' | 'rejected'
 }
-export interface TripException { id: string; kind: 'overlap' | 'document' | 'other'; reason: string; by: string; at: string; approvedBy?: string; detail: string }
+export interface TripException { id: string; kind: 'overlap' | 'document' | 'closure' | 'other'; reason: string; by: string; at: string; approvedBy?: string; detail: string }
 export interface Amendment {
   id: string; at: string; by: string; reason: string; approvalId?: string
   status: 'applied' | 'pending' | 'rejected' | 'approved'
@@ -184,6 +184,7 @@ export interface OfflineEvent {
   summary: string; payload: Record<string, string | number>
   eventTime: string; syncTime?: string; status: 'pending' | 'synced' | 'failed' | 'conflict' | 'duplicate_suppressed'
   idempotencyKey: string; attempts: number; error?: string; baseVersion?: number
+  resolution?: { by: string; at: string; action: 'accepted' | 'rejected'; reason: string }
 }
 export interface Notification { id: string; driverId: string; ts: string; title: string; body: string; tripId?: string; read: boolean }
 

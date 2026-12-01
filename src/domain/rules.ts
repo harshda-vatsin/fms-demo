@@ -184,6 +184,55 @@ export function validateTyreFit(tyres: Tyre[], vehicle: Vehicle, tyre: Tyre, pos
 export const tyreKmRun = (t: Tyre, vehicleOdo?: number) =>
   t.kmRunPrior + (t.status === 'fitted' && t.fitOdometer != null && vehicleOdo != null ? Math.max(0, vehicleOdo - t.fitOdometer) : 0)
 
+// ---------- Stop sequence helpers, geo-fence, trip closure (TRP-005, TRP-012, TRP-015, BR-07) ----------
+export const stopSig = (t: Trip) => t.stops.map(s => s.id).join('>')
+export const nextStop = (t: Trip) => t.stops.find(s => s.status !== 'delivered' && s.status !== 'skipped')
+/** Highest odometer reading recorded so far on the trip (absolute). */
+export const lastReading = (t: Trip) =>
+  Math.max(t.openingKm ?? 0, ...t.stops.map(s => (s.km != null && t.openingKm != null ? t.openingKm + s.km : 0)), ...t.milestones.map(m => m.km ?? 0))
+
+export function distanceM(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
+  const R = 6371000, rad = (x: number) => (x * Math.PI) / 180
+  const dLat = rad(b.lat - a.lat), dLng = rad(b.lng - a.lng)
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2
+  return 2 * R * Math.asin(Math.sqrt(h))
+}
+/** Configurable geo-fence check (TRP-005). When the fence is disabled every position is valid. */
+export function geoCheck(s: Settings, site: { lat: number; lng: number }, p: { lat: number; lng: number }) {
+  const d = Math.round(distanceM(site, p))
+  return { distanceM: d, valid: !s.geoFenceEnabled || d <= s.geoRadiusM }
+}
+
+export interface ClosureIssue { code: string; message: string; waivable: boolean; kind: 'block' | 'flag'; effective: 'block' | 'flag' }
+/**
+ * Trip closure control. Missing mandatory milestones / proofs block closure (BR-07) unless an approved
+ * exception is recorded; inconsistent readings always block; KM above target is flagged (BR-06).
+ */
+export function closureIssues(t: Trip, closingKm: number, expenses: Expense[], hasException: boolean): ClosureIssue[] {
+  const out: ClosureIssue[] = []
+  const push = (message: string, waivable: boolean, kind: 'block' | 'flag' = 'block', code = 'BR-07') =>
+    out.push({ code, message, waivable, kind, effective: kind === 'block' && waivable && hasException ? 'flag' : kind })
+  if (t.openingKm == null || !t.milestones.some(m => m.type === 'trip_start')) push('Trip start milestone / opening odometer is missing', true)
+  else {
+    if (closingKm < t.openingKm) push(`Closing odometer ${closingKm} is below the opening reading ${t.openingKm}`, false, 'block', 'TRP-015')
+    else if (closingKm < lastReading(t)) push(`Closing odometer ${closingKm} is below the last delivery reading ${lastReading(t)}`, false, 'block', 'TRP-016')
+  }
+  const undelivered = t.stops.filter(s => s.status !== 'delivered')
+  if (undelivered.length) push(`${undelivered.length} stop(s) not delivered: ${undelivered.map(s => s.city).join(', ')}`, true)
+  for (const s of t.stops.filter(x => x.status === 'delivered')) {
+    if (!s.photo) push(`Delivery proof (photo) missing at ${s.city}`, true)
+    if (s.km == null || !s.deliveredAt) push(`KM / time reading missing at ${s.city}`, true)
+  }
+  for (const e of expenses.filter(x => x.tripId === t.id && !['cancelled', 'rejected', 'reversed'].includes(x.status)))
+    if (e.kind === 'trip' && e.head !== 'Driver Bata / Allowance' && e.evidence.length === 0) push(`Expense ${e.expNo} (${e.head}) has no bill or receipt`, true)
+  if (t.openingKm != null && closingKm >= t.openingKm) {
+    const total = closingKm - t.openingKm, allowed = t.targetKm + t.approvedExtraKm
+    if (t.plannedKm && (total > t.plannedKm * 2.5 || total < t.plannedKm * 0.3)) push(`Total ${total} km is far from the planned ${t.plannedKm} km: verify the odometer`, false, 'flag', 'TRP-016')
+    if (total > allowed) push(`${total - allowed} km over the approved target of ${allowed} km: extension approval required`, false, 'flag', 'BR-06')
+  }
+  return out
+}
+
 // ---------- Trip status helpers & provider-feed matching (BR-10, FLT-007, R-01, R-09) ----------
 export const isInFlight = (t: Trip) => t.status === 'allocated' || t.status === 'started' || t.status === 'in_transit'
 /** Delayed = still in flight after the planned end time. */
@@ -211,16 +260,28 @@ export const stockOf = (db: Db, itemId: string) =>
   }, 0)
 
 // ---------- Offline sync (BR-14, TRP-019/020) ----------
-export interface SyncOptions { failAll?: boolean; conflictFor?: (e: OfflineEvent) => string | undefined }
+export interface SyncOptions {
+  failAll?: boolean
+  /** Network drops after this many events have been processed; the rest stay failed and are retried later. */
+  failAfter?: number
+  conflictFor?: (e: OfflineEvent) => string | undefined
+  /** Applies the event to server state. A thrown error marks the event failed with the message. */
+  apply?: (e: OfflineEvent) => void
+}
 /** Replays queued events in original event order. Idempotency keys already on the server are suppressed, never re-applied. */
 export function applySync(events: OfflineEvent[], serverKeys: Set<string>, syncTime: string, opt: SyncOptions = {}) {
   const applied: OfflineEvent[] = []
+  let processed = 0
   const next = [...events].sort((a, b) => a.eventTime.localeCompare(b.eventTime)).map(e => {
     if (e.status !== 'pending' && e.status !== 'failed') return e
-    if (opt.failAll) return { ...e, status: 'failed' as const, attempts: e.attempts + 1, error: 'Network unreachable (simulated)' }
+    if (opt.failAll || (opt.failAfter != null && processed >= opt.failAfter)) return { ...e, status: 'failed' as const, attempts: e.attempts + 1, error: 'Network unreachable (simulated)' }
+    processed++
     if (serverKeys.has(e.idempotencyKey)) return { ...e, status: 'duplicate_suppressed' as const, attempts: e.attempts + 1, syncTime, error: undefined }
     const conflict = opt.conflictFor?.(e)
     if (conflict) return { ...e, status: 'conflict' as const, attempts: e.attempts + 1, error: conflict }
+    try { opt.apply?.(e) } catch (err) {
+      return { ...e, status: 'failed' as const, attempts: e.attempts + 1, error: err instanceof Error ? err.message : String(err) }
+    }
     serverKeys.add(e.idempotencyKey)
     const done = { ...e, status: 'synced' as const, attempts: e.attempts + 1, syncTime, error: undefined }
     applied.push(done)

@@ -1,17 +1,6 @@
 import { Badge, Card, DataTable, PageHeader, Ribbon } from '../components/ui'
-
-const SCENARIOS: [string, string, string][] = [
-  ['DEMO-01', 'DC import, own vehicle + driver allocation, visible in web and mobile', 'b'],
-  ['DEMO-02', 'Hired vehicle trip creation and allocation', 'b'], ['DEMO-03', 'Driver attendance and office correction with audit', 'b'],
-  ['DEMO-04', 'Start trip, multi-stop delivery, close with final KM', 'b'], ['DEMO-05', 'Offline capture, sync, duplicate prevention, conflict', 'b'],
-  ['DEMO-06', 'Edit a submitted trip sheet (before/after, approval route)', 'b'], ['DEMO-07', 'Additional target KM request and approval', 'b'],
-  ['DEMO-08', 'FASTag and fuel capture, validation, ERP posting and reconciliation', 'c'], ['DEMO-09', 'Statutory documents, expiry alerts, allocation block/warn', 'c'],
-  ['DEMO-10', 'Maintenance and accident records', 'c'], ['DEMO-11', 'Tyre register, fit, move, history', 'c'], ['DEMO-12', 'Workshop job card with parts and labour', 'c'],
-  ['DEMO-13', 'Stock adjustment and clearance with approval', 'c'], ['DEMO-14', 'Reports with filters, drill-down, export', 'd'],
-  ['DEMO-15', 'API docs, auth, scopes, sandbox call', 'd'], ['DEMO-16', 'API error, retry/replay, idempotency, webhook', 'd'],
-  ['DEMO-17', 'AI expense anomaly flagging with override', 'd'], ['DEMO-18', 'OCR extraction with mandatory validation', 'd'],
-  ['DEMO-19', 'Driver and office trip expense entry, offline sync', 'd'], ['DEMO-20', 'Advance, settlement, ERP posting, trip expense MIS', 'd'],
-]
+import { SCENARIOS } from '../../domain/scenarios'
+import { go } from '../router'
 
 export function AiPage() {
   return (
@@ -26,11 +15,18 @@ export function AiPage() {
 export function DemoPage() {
   return (
     <div>
-      <PageHeader title="Demo Mode" subtitle="Guided walkthrough of DEMO-01 to DEMO-20 with pass criteria and Pass/Fail marking." reqs="Demo & UAT Checklist" />
-      <Ribbon phase="Phase (e). The guided panel, per-scenario real-vs-simulated tags and Pass/Fail marking are built last" />
-      <Card><DataTable testid="scenario-list" rows={SCENARIOS.map(([id, title, phase]) => ({ id, title, phase }))} pageSize={25}
-        cols={[{ key: 'id', header: 'Scenario', render: s => <b className="font-mono">{s.id}</b> }, { key: 't', header: 'What it shows', render: s => s.title },
-          { key: 'p', header: 'Built in', render: s => <Badge tone="gray">Phase ({s.phase})</Badge> }]} /></Card>
+      <PageHeader title="Demo Mode" subtitle="The 20 scenarios SFPL will score, with their pass criteria verbatim from the workbook." reqs="Demo & UAT Checklist" />
+      <Ribbon real="scenario text and pass criteria are copied verbatim from the Demo & UAT Checklist" phase="the guided panel, live evidence checks and Pass/Fail marking are completed in Phase (e)" />
+      <Card><DataTable testid="scenario-list" rows={SCENARIOS} pageSize={25}
+        cols={[
+          { key: 'id', header: 'Scenario', className: 'whitespace-nowrap', render: s => <b className="font-mono">{s.id}</b> },
+          { key: 't', header: 'Demonstration / UAT scenario', render: s => <span data-testid={`scn-${s.id}`}>{s.scenario}</span> },
+          { key: 'c', header: 'Expected evidence / pass criteria', render: s => <span data-testid={`crit-${s.id}`}>{s.criteria}</span> },
+          { key: 'r', header: 'Real logic', render: s => <span className="text-xs text-emerald-800">{s.real.join('; ')}</span> },
+          { key: 'm', header: 'Simulated', render: s => <span className="text-xs text-amber-800">{s.simulated.join('; ')}</span> },
+          { key: 'p', header: 'Built in', render: s => <Badge tone={s.phase === 'b' ? 'green' : 'gray'}>{s.phase === 'b' ? 'Phase (b): built' : `Phase (${s.phase}): pending`}</Badge> },
+          { key: 'g', header: '', render: s => <button className="btn-secondary btn-sm" onClick={() => go(s.route)}>Open screen</button> },
+        ]} /></Card>
     </div>
   )
 }
