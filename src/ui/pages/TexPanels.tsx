@@ -81,7 +81,7 @@ export function MisTab() {
   const db = useScopedDb(), settings = useStore(s => s.settings)
   const [by, setBy] = useState<MisBy>('head')
   const m = expenseMis(db, settings, by)
-  const BYS: [MisBy, string][] = [['head', 'Head'], ['vehicle', 'Vehicle'], ['driver', 'Driver'], ['route', 'Route'], ['trip', 'Trip']]
+  const BYS: [MisBy, string][] = [['head', 'Head'], ['vehicle', 'Vehicle'], ['driver', 'Driver'], ['route', 'Route'], ['branch', 'Branch'], ['trip', 'Trip']]
   return (
     <div className="space-y-3" data-testid="mis-tab">
       <Card><div className="p-3 flex flex-wrap gap-2 items-center text-sm">

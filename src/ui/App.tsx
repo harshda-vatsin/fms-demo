@@ -10,7 +10,7 @@ import { FleetPage } from './pages/FleetPages'
 import { InventoryPage, MaintenancePage, WorkshopPage } from './pages/PhaseC'
 import { ApprovalsPage, AuditPage, SettingsPage } from './pages/Control'
 import { IntegrationsPage, ReportsPage } from './pages/PhaseD'
-import { CoveragePage, DemoPage } from './pages/Later'
+import { CoveragePage, DemoPage } from './pages/DemoCoverage'
 import { AiPage } from './pages/AiPage'
 import { TripDetail } from './pages/TripDetail'
 

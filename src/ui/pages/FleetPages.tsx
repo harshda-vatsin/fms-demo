@@ -21,7 +21,7 @@ export function FleetPage() {
   return (
     <div>
       <PageHeader title="Fleet & Documents" subtitle="Vehicle, driver and vendor masters, with statutory documents and expiry control." reqs="FLT-001..006 · BR-01 · BR-02 · R-12" />
-      <Ribbon real="expiry state is computed against the demo date; expired documents block allocation, expiring ones warn (policy in Settings)" mocked="uploaded files are metadata only" phase="upload with versioning and reminder configuration: Phase (c)" />
+      <Ribbon real="expiry state is computed against the demo date; expired documents block allocation, expiring ones warn (policy in Settings)" mocked="uploaded files are metadata only" />
       <Tabs value={tab} onChange={setTab} tabs={[
         { id: 'vehicles', label: 'Vehicles', count: db.vehicles.length }, { id: 'drivers', label: 'Drivers', count: db.drivers.length },
         { id: 'vendors', label: 'Vendors', count: db.vendors.length }, { id: 'docs', label: 'Documents', count: docRows.length }]} />

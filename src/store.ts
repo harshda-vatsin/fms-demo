@@ -10,6 +10,7 @@ import {
 } from './domain/rules'
 import { applyEventToDb, conflictOf, overlayTrip } from './domain/events'
 import { authorise, findEndpoint } from './domain/api'
+import type { DemoResult } from './domain/scenarios'
 import { cannedBill, ocrIssues, scanExpenses, OCR_FIELDS, parseNum } from './domain/ai'
 import { advanceStatus, advanceView } from './domain/tex'
 import { NO_FILTERS, buildReport } from './domain/reports'
@@ -86,6 +87,11 @@ interface State {
   callApi(i: ApiCallInput): ApiCallLog
   replayApi(callId: string): ApiCallLog
   testWebhook(id: string): void
+
+  // Demo Mode (phase e): evaluator results, kept in memory only
+  demoResults: Record<string, DemoResult>
+  setDemoResult(id: string, r: DemoResult): void
+  resetDemoResults(): void
 
   // DEMO-17 / 18 / AI-006
   setAiEnabled(on: boolean): void
@@ -311,6 +317,9 @@ export const useStore = create<State>((set, get) => {
     phoneOpen: true,
     phone: { driverId: null, online: true, armedLoss: false },
     sim: { erpFail: false, apiFail: false },
+    demoResults: {},
+    setDemoResult(id, r) { set({ demoResults: { ...get().demoResults, [id]: r } }) },
+    resetDemoResults() { set({ demoResults: {} }); get().notify('info', 'Demo results cleared') },
 
     reset() { set({ db: seedDb(today()), toasts: [], settings: { ...defaultSettings(), demoDate: get().settings.demoDate }, sim: { erpFail: false, apiFail: false }, phone: { ...get().phone, online: true, armedLoss: false, snapshot: undefined } }); get().notify('info', 'Demo data reset to the seeded state') },
     setRole(role) { set({ user: USERS.find(u => u.role === role)! }) },
@@ -525,7 +534,7 @@ export const useStore = create<State>((set, get) => {
         d.aiFlags = d.aiFlags.filter(f => f.status !== 'open' || keep.has(f.fingerprint))
         for (const f of found) {
           if (d.aiFlags.some(x => x.fingerprint === f.fingerprint)) continue
-          d.aiFlags.push({ id: id('AIF'), expenseId: f.expenseId, score: f.score, reasons: f.reasons, sourceData: f.sourceData, rules: f.rules, fingerprint: f.fingerprint, sources: f.sources, status: 'open' }); added++
+          d.aiFlags.push({ id: id('AIF'), expenseId: f.expenseId, score: f.score, reasons: f.reasons, sourceData: f.sourceData, rules: f.rules, fingerprint: f.fingerprint, minor: f.minor, sources: f.sources, status: 'open' }); added++
         }
         audit({ entity: 'AI', entityId: 'scan', entityLabel: 'Anomaly scan', action: 'ai_scan', field: 'flags', newValue: `${found.length} flagged, ${added} new`, reason: 'Rule-based scoring; no expense was changed' })
       })

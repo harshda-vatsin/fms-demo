@@ -28,6 +28,15 @@ describe('DEMO-17 anomaly flags', () => {
     for (const f of flags) { expect(f.reasons.length).toBeGreaterThan(0); expect(Object.keys(f.sourceData).length).toBeGreaterThan(0); expect(f.status).toBe('open') }
     expect(DB().expenses.map(e => `${e.id}:${e.status}:${e.erpStatus}`)).toEqual(before)
   })
+  it('fresh seed: 5 to 8 clear flags including the seeded duplicate fuel entry; minor ones only in the full list', () => {
+    S().aiScan()
+    const clear = DB().aiFlags.filter(f => !f.minor), minor = DB().aiFlags.filter(f => f.minor)
+    expect(clear.length).toBeGreaterThanOrEqual(5); expect(clear.length).toBeLessThanOrEqual(8)
+    expect(minor.length).toBeGreaterThan(0)
+    const dup = clear.find(f => f.rules.includes('DUPLICATE'))!
+    expect(DB().expenses.find(e => e.id === dup.expenseId)!.head).toBe('Fuel / Diesel')
+    expect(clear.some(f => DB().expenses.find(e => e.id === f.expenseId)!.head === 'FASTag / Toll')).toBe(false)
+  })
   it('scanning twice does not duplicate flags', () => {
     S().loadAnomalySamples(); S().aiScan(); const n = DB().aiFlags.length; S().aiScan()
     expect(DB().aiFlags.length).toBe(n)
@@ -199,7 +208,7 @@ describe('DEMO-20 advance, settlement, MIS, reversal', () => {
     expect(st().erpDocNo).toBe(doc)
   })
   it('MIS groups reconcile to the ledger for every grouping and carry planned vs actual and cost/KM', () => {
-    for (const by of ['head', 'vehicle', 'driver', 'route', 'trip'] as const) {
+    for (const by of ['head', 'vehicle', 'driver', 'route', 'branch', 'trip'] as const) {
       const m = expenseMis(DB(), S().settings, by)
       expect(m.diff, by).toBe(0); expect(m.rows.length).toBeGreaterThan(0)
       if (by !== 'head') expect(m.rows.some(r => r.planned !== undefined && r.perKm > 0), by).toBe(true)

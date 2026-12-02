@@ -28,7 +28,7 @@ export const advanceStatus = (db: Db, a: Advance): Advance['status'] => {
 }
 
 // ---------------- TEX-008 MIS ----------------
-export type MisBy = 'head' | 'vehicle' | 'driver' | 'route' | 'trip'
+export type MisBy = 'head' | 'vehicle' | 'driver' | 'route' | 'branch' | 'trip'
 export interface MisRow { id: string; label: string; n: number; amount: number; share: number; km: number; perKm: number; planned?: number; variance?: number }
 export interface Mis { rows: MisRow[]; total: number; ledger: number; n: number; diff: number; unlinked: number; plannedRate: number }
 
@@ -39,6 +39,7 @@ export function expenseMis(db: Db, s: Settings, by: MisBy): Mis {
     if (by === 'head') return [e.head, e.head]
     if (by === 'vehicle') return [t.vehicleId ?? '-', db.vehicles.find(v => v.id === t.vehicleId)?.regNo ?? '-']
     if (by === 'driver') return [t.driverId ?? '-', db.drivers.find(d => d.id === t.driverId)?.name ?? '-']
+    if (by === 'branch') return [t.branch, t.branch]
     if (by === 'route') { const r = `${t.plantName.replace('SFPL ', '')} → ${t.destinationSummary}`; return [r, r] }
     return [t.id, t.tripNo]
   }

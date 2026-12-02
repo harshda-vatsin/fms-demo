@@ -159,7 +159,7 @@ export function AttendancePage() {
   return (
     <div>
       <PageHeader title="Attendance & Availability" subtitle="Driver attendance with geo-validation, and vehicle availability for the day." reqs="TRP-005 · TRP-006 · TRP-007 · R-04 · R-05" />
-      <Ribbon real="status, geo-fence distance check and the allocation block on leave/absent are live" mocked="phone GPS coordinates are seeded" phase="mark / office correction with audit: Phase (b)" />
+      <Ribbon real="status, geo-fence distance check and the allocation block on leave/absent are live" mocked="phone GPS coordinates are seeded" />
       <Tabs value={tab} onChange={setTab} tabs={[{ id: 'drivers', label: 'Drivers today', count: todays.length }, { id: 'vehicles', label: 'Vehicles today', count: db.vehicleDay.length }]} />
       {tab === 'drivers' && (
         <Card><DataTable testid="att-table" rows={todays} pageSize={20}

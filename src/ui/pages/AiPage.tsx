@@ -27,7 +27,9 @@ export function AiPage() {
 function Flags({ mayEnter }: { mayEnter: boolean }) {
   const db = useScopedDb(), S = useStore.getState()
   const [sel, setSel] = useState<string | null>(null), [note, setNote] = useState('')
-  const flags = [...db.aiFlags].sort((a, b) => (a.status === 'open' ? 0 : 1) - (b.status === 'open' ? 0 : 1) || b.score - a.score)
+  const [all, setAll] = useState(false)
+  const minorN = db.aiFlags.filter(x => x.minor).length
+  const flags = [...db.aiFlags].filter(x => all || !x.minor).sort((a, b) => (a.status === 'open' ? 0 : 1) - (b.status === 'open' ? 0 : 1) || b.score - a.score)
   const f = db.aiFlags.find(x => x.id === sel)
   const ex = (id: string) => db.expenses.find(e => e.id === id)
   const fe = f && ex(f.expenseId)
@@ -36,10 +38,11 @@ function Flags({ mayEnter }: { mayEnter: boolean }) {
       <Card><div className="p-3 flex flex-wrap items-center gap-2 text-sm">
         <button className="btn-primary" data-testid="ai-scan" onClick={() => act(() => S.aiScan())}>Run anomaly scan</button>
         {mayEnter && <button className="btn-secondary" data-testid="ai-samples" onClick={() => act(() => S.loadAnomalySamples())}>Load sample anomalous expenses</button>}
+        <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={all} onChange={e => setAll(e.target.checked)} data-testid="ai-show-all" />Show all flags{minorN ? ` (+${minorN} minor)` : ''}</label>
         <span className="text-xs text-slate-500">Rules: duplicate · amount vs history · litres vs assumed tank capacity · date outside trip window · odometer outside trip KM range (no map or route geometry is used).</span>
       </div></Card>
-      <Card title={`Flags (${flags.filter(x => x.status === 'open').length} open)`}>
-        <DataTable testid="ai-flags" rows={flags} empty="No flags yet. Run a scan." pageSize={100} onRow={x => { setSel(x.id); setNote('') }}
+      <Card title={`Flags (${flags.filter(x => x.status === 'open').length} shown open)`}>
+        <DataTable testid="ai-flags" rows={flags} empty={db.aiFlags.length ? 'No clear flags. Tick "Show all flags" for the minor ones.' : 'No flags yet. Run a scan.'} pageSize={100} onRow={x => { setSel(x.id); setNote('') }}
           cols={[
             { key: 'e', header: 'Expense', render: x => <b className="font-mono text-xs">{ex(x.expenseId)?.expNo}</b> },
             { key: 'h', header: 'Head', render: x => ex(x.expenseId)?.head },

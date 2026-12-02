@@ -13,10 +13,12 @@ const RULE_LABEL: Record<string, string> = {
 }
 export const ruleLabel = (r: string) => RULE_LABEL[r] ?? r
 
-export interface Finding { expenseId: string; rules: string[]; reasons: string[]; sourceData: Record<string, string | number>; sources: { label: string; ref: string }[]; score: number; fingerprint: string }
+export interface Finding { expenseId: string; rules: string[]; reasons: string[]; sourceData: Record<string, string | number>; sources: { label: string; ref: string }[]; score: number; fingerprint: string; minor: boolean }
 
 const live = (e: Expense) => !['cancelled', 'reversed', 'rejected'].includes(e.status)
 const day = (iso: string) => iso.slice(0, 10)
+/** A litres-vs-tank hit is only "clear" when the fill exceeds the assumed tank by more than 25%; smaller excesses are minor and hidden by default. */
+export const MINOR_RATIO = 1.25
 const WEIGHT: Record<string, number> = { DUPLICATE: 0.9, FUEL_LITRES: 0.8, AMOUNT_HISTORY: 0.6, ODOMETER_RANGE: 0.55, DATE_WINDOW: 0.5 }
 
 export function tripWindow(t: Trip) {
@@ -29,11 +31,13 @@ export function scanExpenses(db: Db, _s: Settings): Finding[] {
   const out: Finding[] = []
   const liveEx = db.expenses.filter(live)
   for (const e of liveEx) {
+    let minorFuel = false
     const rules: string[] = [], reasons: string[] = [], src: { label: string; ref: string }[] = [], data: Record<string, string | number> = {}
     const veh = db.vehicles.find(v => v.id === e.vehicleId), trip = db.trips.find(t => t.id === e.tripId)
     const others = liveEx.filter(x => x.id !== e.id)
-    // 1. duplicate: another live expense with the same vehicle, day, amount and head, entered earlier
-    const dup = others.find(x => x.vehicleId === e.vehicleId && day(x.dateTime) === day(e.dateTime) && x.amount === e.amount && x.head === e.head && x.id < e.id)
+    // 1. duplicate: another live expense with the same vehicle, day, amount and head, entered earlier.
+    //    Two statement-feed lines with different transaction IDs are different transactions (e.g. the same toll plaza twice in a day), so they do not count.
+    const dup = others.find(x => x.vehicleId === e.vehicleId && day(x.dateTime) === day(e.dateTime) && x.amount === e.amount && x.head === e.head && x.id < e.id && !(e.txnId && x.txnId && e.txnId !== x.txnId))
     if (dup || e.flags.includes('DUPLICATE')) {
       const d = dup ?? db.expenses.find(x => x.id === e.duplicateOfId)
       rules.push('DUPLICATE'); reasons.push(`Same vehicle, date, amount and head as ${d?.expNo ?? 'an earlier expense'}${e.flags.includes('DUPLICATE') ? ' (also held by the duplicate rule BR-08)' : ''}`)
@@ -56,7 +60,7 @@ export function scanExpenses(db: Db, _s: Settings): Finding[] {
     // 3. fuel litres vs tank capacity
     if (e.kind === 'fuel' && e.litres && veh) {
       const cap = TANK_L[veh.type]
-      if (cap && e.litres > cap * 1.05) { rules.push('FUEL_LITRES'); reasons.push(`${e.litres} L in one fill exceeds the assumed ${cap} L tank of a ${veh.type} (${veh.regNo})`); data['Litres'] = e.litres; data['Assumed tank L'] = cap; src.push({ label: 'Vehicle', ref: veh.regNo }) }
+      if (cap && e.litres > cap * 1.05) { if (e.litres <= cap * MINOR_RATIO) minorFuel = true; rules.push('FUEL_LITRES'); reasons.push(`${e.litres} L in one fill exceeds the assumed ${cap} L tank of a ${veh.type} (${veh.regNo})`); data['Litres'] = e.litres; data['Assumed tank L'] = cap; src.push({ label: 'Vehicle', ref: veh.regNo }) }
     }
     // 4. date outside the trip's window, 5. odometer outside the trip's KM range (the "wrong trip" check; no map or route geometry is used)
     if (trip) {
@@ -69,7 +73,7 @@ export function scanExpenses(db: Db, _s: Settings): Finding[] {
     }
     if (rules.length) {
       const score = Math.min(0.99, Math.max(...rules.map(r => WEIGHT[r])) + 0.05 * (rules.length - 1))
-      out.push({ expenseId: e.id, rules, reasons, sourceData: data, sources: src, score: Number(score.toFixed(2)), fingerprint: `${e.id}|${[...rules].sort().join(',')}` })
+      out.push({ expenseId: e.id, rules, reasons, sourceData: data, sources: src, score: Number(score.toFixed(2)), fingerprint: `${e.id}|${[...rules].sort().join(',')}`, minor: minorFuel && rules.length === 1 })
     }
   }
   return out.sort((a, b) => b.score - a.score)

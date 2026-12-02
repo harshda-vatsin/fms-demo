@@ -52,6 +52,13 @@ test('DEMO-17: anomaly flags are explained, overridable with a note, and never a
   await T(page, 'nav-ai').click()
   await expect(T(page, 'ai-label')).toContainText('Rule-based, simulated')
   await expect(T(page, 'ai-label')).toContainText('No trained model')
+  await T(page, 'ai-scan').click()                                              // seed data only: a short, clear list first
+  const seedRows = await T(page, 'ai-flags').getByTestId('row').count()
+  expect(seedRows).toBeGreaterThanOrEqual(5); expect(seedRows).toBeLessThanOrEqual(8)
+  await expect(T(page, 'ai-flags')).toContainText('Possible duplicate')
+  await T(page, 'ai-show-all').check()
+  expect(await T(page, 'ai-flags').getByTestId('row').count()).toBeGreaterThan(seedRows)
+  await T(page, 'ai-show-all').uncheck()
   await T(page, 'ai-samples').click(); await expect(T(page, 'toast-success').first()).toBeVisible()
   await T(page, 'ai-scan').click()
   const rows = T(page, 'ai-flags').getByTestId('row')
@@ -203,7 +210,7 @@ test('DEMO-20: advance reconciles, partial settlement approved with ERP number, 
   await expect(row()).toContainText(/settled/i)
 
   await T(page, 'tab-mis').click()                                                 // TEX-008: every grouping reconciles
-  for (const by of ['head', 'vehicle', 'driver', 'route', 'trip']) {
+  for (const by of ['head', 'vehicle', 'driver', 'route', 'branch', 'trip']) {
     await T(page, `mis-by-${by}`).click()
     expect(num(await T(page, 'mis-diff').innerText())).toBe(0)
     await expect(T(page, 'mis-recon')).toContainText('sum of')

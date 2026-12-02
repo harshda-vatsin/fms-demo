@@ -3,6 +3,8 @@
 // `real` / `simulated` are the honest tags shown in Demo Mode (user addition #2): do not overclaim.
 import type { Role } from './types'
 
+export type DemoResult = 'pass' | 'fail' | 'not_run'
+
 export interface Scenario {
   id: string; scenario: string; criteria: string; route: string; role: Role; reqs: string[]
   real: string[]; simulated: string[]; phase: 'b' | 'c' | 'd'
@@ -25,7 +27,7 @@ export const SCENARIOS: Scenario[] = [
     simulated: ['phone GPS position (chosen by button, not read from a device)'] },
   { id: 'DEMO-04', phase: 'b', route: '/trips', role: 'dispatcher', reqs: ['TRP-010', 'TRP-012', 'TRP-015', 'TRP-016', 'BR-04', 'BR-07'],
     scenario: 'Start a trip, record opening KM, complete multiple unloading points with KM/time/location/photo, and close with final KM.',
-    criteria: 'Trip milestones and odometer readings are saved, sequenced and reflected in the trip sheet.',
+    criteria: 'Trip milestones and odometer readings are saved, sequenced and reflected in trip sheet.',
     real: ['milestone capture and ordering', 'odometer consistency checks', 'closure controls (BR-07) and exception', 'read-only stop sequence'],
     simulated: ['GPS coordinates and photo capture (placeholders, no camera)'] },
   { id: 'DEMO-05', phase: 'b', route: '/trips', role: 'dispatcher', reqs: ['TRP-019', 'TRP-020', 'NFR-02', 'BR-14'],

@@ -74,7 +74,7 @@ export function ReportR08() {
     <div>
       <button className="text-xs text-brand-600 mb-2" onClick={() => go('/reports')} data-testid="back-reports">‹ All reports</button>
       <PageHeader title="R-08 Kilometre variance and extension" subtitle="Target KM vs actual KM, excess KM, extension requests, reasons, approvers and pending approvals." reqs="R-08 · TRP-017 · BR-06" />
-      <Ribbon real="every figure is computed from trips and approvals" mocked="none" phase="drill-down is on the Trips screen; Excel/PDF export is on R-02, R-10, R-20 and R-21" />
+      <Ribbon real="every figure is computed from trips and approvals; drill-down is on the Trips screen" mocked="no Excel/PDF export on this report (export is on R-02, R-10, R-20 and R-21)" />
       <Card><DataTable testid="r08-table" rows={rows} pageSize={15} empty="No trips with KM variance or extension requests"
         cols={[
           { key: 'trip', header: 'Trip', render: r => <button className="font-semibold text-brand-700 hover:underline" onClick={() => go(`/trips/${r.trip.id}`)}>{r.trip.tripNo}</button> },

@@ -199,7 +199,7 @@ export interface Notification { id: string; driverId: string; ts: string; title:
 // ---------- AI ----------
 export interface AiFlag {
   id: string; expenseId: string; score: number; reasons: string[]; sourceData: Record<string, string | number>
-  rules: string[]; fingerprint: string; sources: { label: string; ref: string }[]
+  rules: string[]; fingerprint: string; minor?: boolean; sources: { label: string; ref: string }[]
   status: 'open' | 'confirmed' | 'overridden'; reviewedBy?: string; reviewedAt?: string; reviewNote?: string
 }
 export interface OcrDoc {
