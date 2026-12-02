@@ -549,6 +549,7 @@ export function seedDb(T: string): Db {
   const webhooks = [
     { id: 'WH-1', event: 'trip.closed', url: 'https://erp.sfpl.example/hooks/trip', status: 'active' as const, lastDelivery: at(T, -1, 18.3), lastStatus: 200 },
     { id: 'WH-2', event: 'expense.posted', url: 'https://erp.sfpl.example/hooks/expense', status: 'active' as const, lastDelivery: at(T, -1, 17.5), lastStatus: 200 },
+    { id: 'WH-4', event: 'expense.created', url: 'https://erp.sfpl.example/hooks/expense-created', status: 'active' as const },
     { id: 'WH-3', event: 'sync.failed', url: 'https://itsm.sfpl.example/hooks/alerts', status: 'active' as const },
   ]
 

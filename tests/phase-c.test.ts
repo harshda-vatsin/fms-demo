@@ -9,7 +9,7 @@ const T = '2027-03-15'
 const S = () => useStore.getState()
 beforeEach(() => {
   setDemoDate(T); S().setDemoDate(T)
-  useStore.setState({ settings: { ...defaultSettings(), demoDate: T }, phone: { driverId: null, online: true, armedLoss: false }, sim: { erpFail: false } })
+  useStore.setState({ settings: { ...defaultSettings(), demoDate: T }, phone: { driverId: null, online: true, armedLoss: false }, sim: { erpFail: false, apiFail: false } })
   S().setRole('dispatcher')
 })
 afterEach(() => { vi.useRealTimers() })

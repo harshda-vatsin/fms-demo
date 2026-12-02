@@ -4,7 +4,7 @@ import { can } from '../../domain/permissions'
 import { fmtDateTime, fmtINR, fmtNum, today } from '../../lib/clock'
 import { kmStatus } from '../../domain/rules'
 import { Badge, Card, DataTable, PageHeader, Ribbon, Status } from '../components/ui'
-import { go, useRoute } from '../router'
+import { go } from '../router'
 
 const TYPE_LABEL: Record<string, string> = {
   km_extension: 'KM extension', trip_edit: 'Trip-sheet edit', stop_sequence: 'Stop-sequence change', allocation_exception: 'Allocation exception',
@@ -58,17 +58,8 @@ export function ApprovalsPage() {
   )
 }
 
-const REPORTS: [string, string, 'dashboard' | 'live' | 'phase-d' | 'defined'][] = [
-  ['R-01', 'Daily transport dashboard', 'dashboard'], ['R-02', 'Trip sheet register', 'phase-d'], ['R-03', 'Trip edit / amendment report', 'defined'],
-  ['R-04', 'Driver attendance and availability', 'defined'], ['R-05', 'Vehicle attendance / availability', 'defined'], ['R-06', 'Driver performance', 'defined'],
-  ['R-07', 'Vehicle utilisation', 'defined'], ['R-08', 'Kilometre variance and extension', 'live'], ['R-09', 'FASTag MIS', 'defined'], ['R-10', 'Fuel MIS', 'phase-d'],
-  ['R-11', 'Vehicle expense MIS', 'defined'], ['R-12', 'Statutory compliance dashboard', 'defined'], ['R-13', 'Maintenance and downtime', 'defined'],
-  ['R-14', 'Accident / incident report', 'defined'], ['R-15', 'Tyre lifecycle report', 'defined'], ['R-16', 'Workshop job card report', 'defined'],
-  ['R-17', 'Inventory stock report', 'defined'], ['R-18', 'Inventory consumption report', 'defined'], ['R-19', 'Stock adjustment and clearance report', 'defined'],
-  ['R-20', 'Trip cost / fleet cost MIS', 'phase-d'], ['R-21', 'Own vs hired comparison', 'phase-d'], ['R-22', 'Exception and pending action report', 'defined'], ['R-23', 'Management MIS', 'defined'],
-]
 /** R-08 Kilometre variance and extension: target vs actual vs approved, with the approval trail. */
-function ReportR08() {
+export function ReportR08() {
   const db = useScopedDb()
   const rows = db.trips.filter(t => t.vehicleId && (t.approvedExtraKm > 0 || db.approvals.some(a => a.refId === t.id && a.type === 'km_extension') || kmStatus(t, false).excess > 0))
     .map(t => {
@@ -83,7 +74,7 @@ function ReportR08() {
     <div>
       <button className="text-xs text-brand-600 mb-2" onClick={() => go('/reports')} data-testid="back-reports">‹ All reports</button>
       <PageHeader title="R-08 Kilometre variance and extension" subtitle="Target KM vs actual KM, excess KM, extension requests, reasons, approvers and pending approvals." reqs="R-08 · TRP-017 · BR-06" />
-      <Ribbon real="every figure is computed from trips and approvals" mocked="none" phase="filters and Excel/PDF export arrive in Phase (d)" />
+      <Ribbon real="every figure is computed from trips and approvals" mocked="none" phase="drill-down is on the Trips screen; Excel/PDF export is on R-02, R-10, R-20 and R-21" />
       <Card><DataTable testid="r08-table" rows={rows} pageSize={15} empty="No trips with KM variance or extension requests"
         cols={[
           { key: 'trip', header: 'Trip', render: r => <button className="font-semibold text-brand-700 hover:underline" onClick={() => go(`/trips/${r.trip.id}`)}>{r.trip.tripNo}</button> },
@@ -104,23 +95,6 @@ function ReportR08() {
   )
 }
 
-export function ReportsPage() {
-  const route = useRoute()
-  if (route.startsWith('/reports/R-08')) return <ReportR08 />
-  return (
-    <div>
-      <PageHeader title="Reports" subtitle="Role-based standard reports with filters, drill-down and Excel/PDF export." reqs="RPT-001 · R-01..R-23" />
-      <Ribbon real="R-01 (Dashboard) and R-08 are live" phase="R-02, R-10, R-20, R-21 become working reports and export is added in Phase (d); the rest stay listed as defined, not built" />
-      <Card><DataTable testid="reports-table" rows={REPORTS.map(([id, name, state]) => ({ id, name, state }))} pageSize={25}
-        cols={[
-          { key: 'id', header: 'ID', render: r => <b className="font-mono">{r.id}</b> }, { key: 'n', header: 'Report', render: r => r.name },
-          { key: 's', header: 'Demo status', render: r => (r.state === 'dashboard' ? <Badge tone="green">Live on Dashboard</Badge> : r.state === 'live' ? <Badge tone="green">Live (export in Phase d)</Badge> : r.state === 'phase-d' ? <Badge tone="blue">Working report, Phase (d)</Badge> : <Badge tone="gray">Defined, not built in demo</Badge>) },
-          { key: 'a', header: '', render: r => (r.state === 'dashboard' ? <button className="btn-secondary btn-sm" onClick={() => go('/dashboard')}>Open</button> : r.state === 'live' ? <button className="btn-secondary btn-sm" data-testid={`open-${r.id}`} onClick={() => go(`/reports/${r.id}`)}>Open</button> : null) },
-        ]} /></Card>
-    </div>
-  )
-}
-
 export function AuditPage() {
   const db = useScopedDb()
   return (
@@ -133,30 +107,6 @@ export function AuditPage() {
           { key: 'f', header: 'Field', render: a => a.field ?? '-' }, { key: 'o', header: 'Old value', render: a => a.oldValue ?? '-' }, { key: 'n', header: 'New value', render: a => a.newValue ?? '-' },
           { key: 'r', header: 'Reason', render: a => a.reason ?? '-' },
         ]} /></Card>
-    </div>
-  )
-}
-
-export function IntegrationsPage() {
-  const db = useScopedDb()
-  return (
-    <div>
-      <PageHeader title="Integrations & API" subtitle="Interface health, error queue and API clients." reqs="ERP-001..004 · INT-* · API-001..005" />
-      <Ribbon real="status, error queue and idempotency keys are modelled in the data" mocked="every external system here (ERP/Oracle, GPS, FASTag, fuel card, HR, Finance) is SIMULATED. No live connection exists" phase="retry/replay, Swagger docs and sandbox calls: Phase (d)" />
-      <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-3 mb-4" data-testid="health">
-        {db.integrationHealth.map(h => (
-          <div key={h.system} className="card p-3"><div className="text-xs text-slate-500">{h.system}</div><div className="mt-1"><Status value={h.status} /></div><div className="text-[10px] text-slate-400 mt-1">simulated · {fmtDateTime(h.lastSync)}</div></div>))}
-      </div>
-      <Card title="Interface events and error queue"><DataTable testid="int-table" rows={[...db.integrationEvents].sort((a, b) => b.ts.localeCompare(a.ts))} pageSize={12}
-        cols={[
-          { key: 'ts', header: 'Time', render: e => fmtDateTime(e.ts) }, { key: 's', header: 'System', render: e => e.system },
-          { key: 'd', header: 'Dir.', render: e => (e.direction === 'in' ? '← in' : 'out →') }, { key: 'e', header: 'Entity', render: e => e.entity }, { key: 'r', header: 'Reference', render: e => <span className="font-mono text-xs">{e.refId}</span> },
-          { key: 'st', header: 'Status', render: e => <Status value={e.status} /> }, { key: 'a', header: 'Attempts', render: e => e.attempts },
-          { key: 'err', header: 'Error', render: e => <span className="text-red-700 text-xs">{e.error ?? ''}</span> },
-        ]} /></Card>
-      <Card title="API clients" className="mt-4"><DataTable rows={db.apiClients} empty="No API clients"
-        cols={[{ key: 'n', header: 'Client', render: c => <b>{c.name}</b> }, { key: 'id', header: 'Client ID', render: c => <span className="font-mono text-xs">{c.clientId}</span> },
-          { key: 'sc', header: 'Scopes', render: c => <span className="flex gap-1 flex-wrap">{c.scopes.map(s => <Badge key={s} tone="blue">{s}</Badge>)}</span> }, { key: 'st', header: 'Status', render: c => <Status value={c.status} /> }]} /></Card>
     </div>
   )
 }

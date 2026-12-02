@@ -2,15 +2,17 @@
 // (BR-01..BR-14) and role permissions hold no matter which screen triggers the change.
 import { create } from 'zustand'
 import { addDays, addHours, fmtDateTime, nowISO, setDemoDate as setClockDate, today } from './lib/clock'
-import { defaultSettings, seedDb } from './domain/seed'
+import { EXPENSE_HEADS, defaultSettings, seedDb } from './domain/seed'
 import { USERS, can, scopeDb, type Perm } from './domain/permissions'
 import {
   RuleError, applySync, assertCanChangeSequence, assertNoHardDelete, checkAllocation, closureIssues, findDuplicate, hardBlocks, isTyreNoTaken, kmStatus,
   lastReading, matchFeedToTrip, nextStop, overLimit, overridable, planAmendment, stockOf, stopSig, validateRevision, validateTyreFit, type AllocationResult,
 } from './domain/rules'
 import { applyEventToDb, conflictOf, overlayTrip } from './domain/events'
+import { authorise, findEndpoint } from './domain/api'
+import { NO_FILTERS, buildReport } from './domain/reports'
 import type {
-  Accident, Actor, Approval, AttendanceStatus, AuditEntry, DayStatus, Db, DocOwner, Expense, ExpenseKind, Maintenance, OfflineEvent, Ownership, Role,
+  Accident, Actor, ApiCallLog, Approval, AttendanceStatus, AuditEntry, DayStatus, Db, DocOwner, Expense, ExpenseKind, Maintenance, OfflineEvent, Ownership, Role,
   Settings, Stop, StockTxn, Trip, User,
 } from './domain/types'
 
@@ -25,6 +27,7 @@ export type AccidentInput = Omit<Accident, 'id' | 'status'>
 export interface JobCardInput { vehicleId: string; complaint: string; inspection: string; odometer: number; technician: string; expectedAt: string; estimate: number }
 export interface StockInput { itemId: string; direction: 'in' | 'out'; qty: number; reasonCode: string; notes: string; evidence: string[] }
 
+export interface ApiCallInput { method: 'GET' | 'POST'; path: string; token: string; idempotencyKey?: string; body?: string }
 export interface Toast { id: number; kind: 'success' | 'error' | 'info' | 'warn'; text: string }
 
 interface State {
@@ -72,8 +75,12 @@ interface State {
   retryDuplicate(): void
   resolveConflict(eventId: string, action: 'accepted' | 'rejected', reason: string): void
   // simulation controls
-  sim: { erpFail: boolean }
+  sim: { erpFail: boolean; apiFail: boolean }
   setErpFail(on: boolean): void
+  setApiFail(on: boolean): void
+  callApi(i: ApiCallInput): ApiCallLog
+  replayApi(callId: string): ApiCallLog
+  testWebhook(id: string): void
   advanceClock(days: number): void
   // Phase (b) gaps
   createManualTrip(i: ManualTripInput): Trip
@@ -159,6 +166,65 @@ export const useStore = create<State>((set, get) => {
     })
     get().notify('success', needsApproval ? `Value ₹${value} is over the ₹${limit} limit: sent for approval. Balance unchanged until approved.` : `Posted. New balance ${onHand + (out ? -i.qty : i.qty)} ${item.uom}.`)
   }
+  /** Simulated webhook delivery: stamps the subscription and writes an interface event. No network call is made. */
+  const deliverWebhook = (d: Db, nid: (p: string) => string, event: string, refId: string, httpStatus = 200) => {
+    const w = d.webhooks.find(x => x.event === event && x.status === 'active')
+    if (!w) return
+    w.lastDelivery = nowISO(); w.lastStatus = httpStatus
+    d.integrationEvents.unshift({ id: nid('INT'), system: 'ERP/Oracle', direction: 'out', entity: `webhook:${event}`, refId, ts: nowISO(), status: 'success', attempts: 1, idempotencyKey: `WH-${event}-${refId}`, payload: `{"event":"${event}","ref":"${refId}"}`, httpStatus, lastAttemptAt: nowISO() })
+  }
+  /** One request through the simulated gateway: authenticate, check scope, apply idempotency, execute, log with a reference ID. */
+  const runApi = (i: ApiCallInput, replayOf?: string): ApiCallLog => {
+    need('api.console')
+    const { db, sim, settings } = get()
+    const path = i.path.trim(), method = i.method
+    const auth = authorise(db.apiClients, i.token, method, path)
+    let status: number = auth.status, outcome: ApiCallLog['outcome'] = auth.ok ? 'ok' : 'rejected', createdExpNo: string | undefined
+    let resp: Record<string, unknown> = auth.ok ? {} : { error: auth.status === 401 ? 'unauthorized' : auth.status === 403 ? 'forbidden' : 'not_found', message: auth.message }
+    const key = i.idempotencyKey?.trim() || undefined
+    let create: { trip: Trip; head: string; amount: number; description?: string } | undefined
+    if (auth.ok && sim.apiFail) { status = 503; outcome = 'failed'; resp = { error: 'service_unavailable', message: 'Simulated upstream failure. The request was not processed; retry with the same Idempotency-Key.' } }
+    else if (auth.ok) {
+      const ep = findEndpoint(method, path)!
+      const q = new URLSearchParams(path.split('?')[1] ?? '')
+      if (ep.id === 'trips.list') { const ts = db.trips.filter(t => !q.get('status') || t.status === q.get('status')); resp = { count: ts.length, trips: ts.slice(0, 25).map(t => ({ tripNo: t.tripNo, status: t.status, vehicle: db.vehicles.find(v => v.id === t.vehicleId)?.regNo ?? null, km: t.closingKm != null && t.openingKm != null ? t.closingKm - t.openingKm : 0 })) } }
+      else if (ep.id === 'masters.vehicles') resp = { count: db.vehicles.length, vehicles: db.vehicles.map(v => ({ regNo: v.regNo, ownership: v.ownership, type: v.type, status: v.status })) }
+      else if (ep.id === 'reports.tripcost') { const r = buildReport(db, 'R-20', NO_FILTERS); resp = { trips: r.rows.length, totalCost: r.totals.total } }
+      else {
+        const seen = key ? db.apiCalls.find(c => c.idempotencyKey === key && c.clientId === auth.client!.clientId && c.createdExpNo) : undefined
+        let b: { head?: string; amount?: number; description?: string } = {}
+        try { b = i.body ? JSON.parse(i.body) : {} } catch { status = 400; outcome = 'rejected'; resp = { error: 'bad_request', message: 'Body is not valid JSON' } }
+        const tripNo = decodeURIComponent(path.split('?')[0].split('/')[4] ?? '')
+        const trip = db.trips.find(t => t.tripNo === tripNo)
+        if (status === 400) { /* already set */ }
+        else if (!key) { status = 400; outcome = 'rejected'; resp = { error: 'idempotency_key_required', message: 'POST requires an Idempotency-Key header' } }
+        else if (seen) { status = 200; outcome = 'replayed'; createdExpNo = seen.createdExpNo; resp = { expNo: seen.createdExpNo, status: 'submitted', replayed: true, message: 'Idempotency-Key already used: original result returned, no duplicate created' } }
+        else if (!trip) { status = 404; outcome = 'rejected'; resp = { error: 'not_found', message: `Trip ${tripNo} not found` } }
+        else if (!b.head || !EXPENSE_HEADS.includes(b.head)) { status = 422; outcome = 'rejected'; resp = { error: 'invalid_head', message: `head must be one of: ${EXPENSE_HEADS.join(', ')}` } }
+        else if (!(Number(b.amount) > 0)) { status = 422; outcome = 'rejected'; resp = { error: 'invalid_amount', message: 'amount must be greater than 0' } }
+        else if (overLimit(settings, b.head, Number(b.amount))) { status = 422; outcome = 'rejected'; resp = { error: 'over_limit', message: `Amount exceeds the configured limit for "${b.head}". Enter it in the app so it goes for approval.` } }
+        else { status = 201; outcome = 'created'; create = { trip, head: b.head, amount: Number(b.amount), description: b.description } }
+      }
+    }
+    let log!: ApiCallLog
+    mutate((d, { id, audit }) => {
+      const refId = id('REQ').replace('REQ', 'REQ-API')
+      if (create) {
+        const eid = id('EXP'), v = d.vehicles.find(x => x.id === create!.trip.vehicleId)
+        const x: Expense = { id: eid, expNo: eid.replace('EXP', 'EX'), kind: 'trip', head: create.head, vehicleId: create.trip.vehicleId, tripId: create.trip.id, driverId: create.trip.driverId, dateTime: nowISO(), amount: create.amount, mode: 'cash', description: create.description, evidence: ['api-request.json'], status: 'submitted', erpStatus: 'not_sent', costCentre: `CC-${create.trip.branch}01`, source: 'office', flags: [], createdBy: `API: ${auth.client!.name}`, eventTime: nowISO(), version: 1 }
+        d.expenses.push(x); createdExpNo = x.expNo; resp = { expNo: x.expNo, status: 'submitted', amount: x.amount, replayed: false }
+        audit({ entity: 'Expense', entityId: eid, entityLabel: x.expNo, action: 'submitted_via_api', field: create.head, newValue: `₹${create.amount} · ${v?.regNo ?? '-'} · ${create.trip.tripNo}`, reason: `${auth.client!.name} · ${refId} · key ${key}` })
+        deliverWebhook(d, id, 'expense.created', x.expNo)
+      }
+      if (outcome === 'failed') deliverWebhook(d, id, 'sync.failed', refId)
+      resp = { ...resp, referenceId: refId }
+      log = { id: refId, ts: nowISO(), method, path, clientId: auth.client?.clientId ?? (i.token.trim() || '(none)'), status, refId, latencyMs: 38 + (d.apiCalls.length * 7) % 41, idempotencyKey: key, request: JSON.stringify({ method, path, token: i.token, idempotencyKey: key, body: i.body }), response: JSON.stringify(resp, null, 1), outcome, replayOf, createdExpNo }
+      d.apiCalls.unshift(log)
+      if (!auth.ok) audit({ entity: 'API', entityId: refId, entityLabel: `${method} ${path}`, action: status === 403 ? 'api_forbidden' : 'api_unauthorized', reason: auth.message })
+    })
+    get().notify(status < 300 ? 'success' : 'error', `${method} ${path} → ${status} · ${log.refId}${outcome === 'replayed' ? ' (replayed: no duplicate)' : ''}`)
+    return log
+  }
   /** The signed-in driver's local view of an assigned trip (server state + unsynced device events). */
   const driverTrip = (tripId: string): Trip => {
     const { db, phone } = get()
@@ -183,9 +249,9 @@ export const useStore = create<State>((set, get) => {
     toasts: [],
     phoneOpen: true,
     phone: { driverId: null, online: true, armedLoss: false },
-    sim: { erpFail: false },
+    sim: { erpFail: false, apiFail: false },
 
-    reset() { set({ db: seedDb(today()), toasts: [], settings: { ...defaultSettings(), demoDate: get().settings.demoDate }, sim: { erpFail: false }, phone: { ...get().phone, online: true, armedLoss: false, snapshot: undefined } }); get().notify('info', 'Demo data reset to the seeded state') },
+    reset() { set({ db: seedDb(today()), toasts: [], settings: { ...defaultSettings(), demoDate: get().settings.demoDate }, sim: { erpFail: false, apiFail: false }, phone: { ...get().phone, online: true, armedLoss: false, snapshot: undefined } }); get().notify('info', 'Demo data reset to the seeded state') },
     setRole(role) { set({ user: USERS.find(u => u.role === role)! }) },
     setDemoDate(iso) {
       setClockDate(iso)
@@ -348,6 +414,26 @@ export const useStore = create<State>((set, get) => {
     setErpFail(on) {
       set({ sim: { ...get().sim, erpFail: on } })
       get().notify(on ? 'warn' : 'info', on ? 'ERP failure FORCED: the next posting will fail (simulated)' : 'ERP failure cleared: postings succeed again')
+    },
+    setApiFail(on) {
+      need('api.console')
+      set({ sim: { ...get().sim, apiFail: on } })
+      get().notify(on ? 'warn' : 'info', on ? 'API failure FORCED: authorised calls return 503 (simulated upstream failure)' : 'API failure cleared')
+    },
+    callApi(i) { return runApi(i) },
+    replayApi(callId) {
+      need('api.console')
+      const old = get().db.apiCalls.find(c => c.id === callId)
+      if (!old) throw new RuleError('API-003', 'Request not found in the log')
+      const r = JSON.parse(old.request) as ApiCallInput
+      return runApi(r, old.id)
+    },
+    testWebhook(id) {
+      need('api.console')
+      const w = get().db.webhooks.find(x => x.id === id)
+      if (!w) throw new RuleError('API-004', 'Webhook not found')
+      mutate((d, { id: nid }) => deliverWebhook(d, nid, w.event, `TEST-${nid('WHT').slice(-4)}`))
+      get().notify('success', `Test event "${w.event}" delivered (simulated: no external endpoint is contacted)`)
     },
     advanceClock(days) {
       const iso = addDays(today(), days)

@@ -175,6 +175,7 @@ export interface ApiClient { id: string; name: string; clientId: string; secretH
 export interface ApiCallLog {
   id: string; ts: string; method: string; path: string; clientId: string; status: number
   refId: string; latencyMs: number; idempotencyKey?: string; request: string; response: string
+  outcome: 'ok' | 'created' | 'replayed' | 'rejected' | 'failed'; replayOf?: string; createdExpNo?: string
 }
 export interface Webhook { id: string; event: string; url: string; status: 'active' | 'paused'; lastDelivery?: string; lastStatus?: number }
 

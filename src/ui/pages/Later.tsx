@@ -2,6 +2,9 @@ import { Badge, Card, DataTable, PageHeader, Ribbon } from '../components/ui'
 import { SCENARIOS } from '../../domain/scenarios'
 import { go } from '../router'
 
+/** Phase (d) scenarios already delivered; (d2) adds DEMO-17..20. */
+const BUILT_D = ['DEMO-14', 'DEMO-15', 'DEMO-16']
+
 export function AiPage() {
   return (
     <div>
@@ -24,7 +27,7 @@ export function DemoPage() {
           { key: 'c', header: 'Expected evidence / pass criteria', render: s => <span data-testid={`crit-${s.id}`}>{s.criteria}</span> },
           { key: 'r', header: 'Real logic', render: s => <span className="text-xs text-emerald-800">{s.real.join('; ')}</span> },
           { key: 'm', header: 'Simulated', render: s => <span className="text-xs text-amber-800">{s.simulated.join('; ')}</span> },
-          { key: 'p', header: 'Built in', render: s => <Badge tone={s.phase === 'b' || s.phase === 'c' ? 'green' : 'gray'}>{s.phase === 'b' || s.phase === 'c' ? `Phase (${s.phase}): built` : `Phase (${s.phase}): pending`}</Badge> },
+          { key: 'p', header: 'Built in', render: s => { const built = BUILT_D.includes(s.id) || s.phase === 'b' || s.phase === 'c'; return <Badge tone={built ? 'green' : 'gray'}>{built ? `Phase (${s.phase}): built` : `Phase (${s.phase}): pending`}</Badge> } },
           { key: 'g', header: '', render: s => <button className="btn-secondary btn-sm" onClick={() => go(s.route)}>Open screen</button> },
         ]} /></Card>
     </div>
