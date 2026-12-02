@@ -2,18 +2,8 @@ import { Badge, Card, DataTable, PageHeader, Ribbon } from '../components/ui'
 import { SCENARIOS } from '../../domain/scenarios'
 import { go } from '../router'
 
-/** Phase (d) scenarios already delivered; (d2) adds DEMO-17..20. */
-const BUILT_D = ['DEMO-14', 'DEMO-15', 'DEMO-16']
-
-export function AiPage() {
-  return (
-    <div>
-      <PageHeader title="AI Assist" subtitle="Expense anomaly flagging and invoice OCR, always with human review." reqs="AI-002 · AI-004 · AI-006" />
-      <Ribbon phase="Phase (d). Will be labelled as rule-based scoring and canned OCR output, not a trained model" />
-      <Card><div className="p-6 text-slate-500 text-sm">Not built yet. Arrives in Phase (d) with DEMO-17 and DEMO-18.</div></Card>
-    </div>
-  )
-}
+/** Phase (d) scenarios already delivered;  */
+const BUILT_D = ['DEMO-14', 'DEMO-15', 'DEMO-16', 'DEMO-17', 'DEMO-18', 'DEMO-19', 'DEMO-20']
 
 export function DemoPage() {
   return (

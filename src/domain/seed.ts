@@ -2,7 +2,7 @@
 // Deterministic: a fixed PRNG, no Math.random.
 import { addDays, addHours, at } from '../lib/clock'
 import type {
-  Approval, Attendance, Db, Doc, Driver, ErpDc, Expense, FeedTxn, IntegrationEvent, Item, Settings, StockTxn, Stop,
+  Advance, Approval, Attendance, Db, Doc, Driver, ErpDc, Expense, FeedTxn, IntegrationEvent, Item, Settings, StockTxn, Stop,
   SystemName, Trip, Tyre, Vehicle, Vendor, DayStatus,
 } from './types'
 
@@ -19,7 +19,7 @@ export function defaultSettings(): Settings {
       'Permit / Entry Fee': 1500, 'Repair / Breakdown': 5000, Accommodation: 1500, Other: 500,
     },
     approvalThresholds: { stockAdjustment: 5000, stockClearance: 10000, expenseOverLimit: 0 },
-    reminderDays: [30, 15, 7], jobCardApprovalLimit: 10000, requireLoadingMilestones: false,
+    reminderDays: [30, 15, 7], jobCardApprovalLimit: 10000, requireLoadingMilestones: false, aiEnabled: true, plannedCostPerKm: 30,
   }
 }
 
@@ -418,7 +418,7 @@ export function seedDb(T: string): Db {
 
   // ---------- Advances ----------
   const advances = [tIn, tStarted, tDeliv].map((t, i) => ({
-    id: nid('ADV'), tripId: t.id, driverId: t.driverId!, amount: [5000, 4000, 3500][i], paidOn: T, ref: `PAY-${ri(20000, 29999)}`, mode: 'cash' as const, status: 'open' as const, settlements: [],
+    id: nid('ADV'), tripId: t.id, driverId: t.driverId!, amount: [5000, 4000, 3500][i], paidOn: T, ref: `PAY-${ri(20000, 29999)}`, mode: 'cash' as const, status: 'open' as const, settlements: [] as Advance['settlements'],
   }))
 
   // ---------- Approvals ----------

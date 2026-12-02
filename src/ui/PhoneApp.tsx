@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { useStore } from '../store'
 import { overlayTrip } from '../domain/events'
-import { closureIssues, currentVersion, docState, lastReading, nextStop } from '../domain/rules'
+import { closureIssues, currentVersion, docState, lastReading, nextStop, overLimit } from '../domain/rules'
+import { EXPENSE_HEADS } from '../domain/seed'
 import { fmtDate, fmtDateTime, today } from '../lib/clock'
 import { Badge, Status } from './components/ui'
 import type { OfflineEvent, Trip } from '../domain/types'
@@ -247,6 +248,8 @@ function TripScreen({ driverId, tripId, onBack }: { driverId: string; tripId: st
           <div className="text-[10px] text-slate-500">Trip sheet is now with the office.</div>
         </div>)}
 
+      {['started', 'in_transit', 'delivered'].includes(t.status) && <ExpenseCard driverId={driverId} tripId={t.id} />}
+
       <div className="rounded-lg border border-slate-200 p-2" data-testid="ph-milestones">
         <b>Milestones</b>
         {!t.milestones.length && <div className="text-slate-500 text-[11px]">None yet.</div>}
@@ -255,6 +258,35 @@ function TripScreen({ driverId, tripId, onBack }: { driverId: string; tripId: st
             <div className="flex justify-between"><span>{MS_LABEL[m.type]}{m.stopId ? ` · ${t.stops.find(s => s.id === m.stopId)?.city}` : ''}</span>{m.km != null && <span className="text-slate-500">{m.km} km</span>}</div>
             <div className="text-[10px] text-slate-500">Event {fmtDateTime(m.eventTime)} · {m.syncTime ? `Synced ${fmtDateTime(m.syncTime)}` : <b className="text-amber-700">pending sync</b>}</div>
           </div>))}
+      </div>
+    </div>
+  )
+}
+
+/** DEMO-19: driver expense entry. Saved to the phone queue first; the server applies the same duplicate and limit rules on sync. */
+function ExpenseCard({ driverId, tripId }: { driverId: string; tripId: string }) {
+  const db = useStore(s => s.db), settings = useStore(s => s.settings), { driverAddExpense } = useStore.getState()
+  const heads = EXPENSE_HEADS.filter(h => h !== 'FASTag / Toll')
+  const blank = { head: heads[0], amount: '', litres: '', rate: '', invoice: '', desc: '', photo: '' }
+  const [f, setF] = useState(blank), [ref, setRef] = useState(() => `c${Date.now().toString(36)}`)
+  const fuel = f.head === 'Fuel / Diesel', amt = Number(f.amount) || 0, limit = overLimit(settings, f.head, amt)
+  const queued = db.offlineEvents.filter(e => e.driverId === driverId && e.kind === 'expense' && e.tripId === tripId && !e.resolution)
+  const synced = db.expenses.filter(e => e.tripId === tripId && e.source === 'driver_app')
+  const save = () => { if (run(() => driverAddExpense(tripId, { head: f.head, amount: amt, litres: Number(f.litres) || undefined, rate: Number(f.rate) || undefined, invoiceNo: f.invoice, description: f.desc, photo: f.photo, clientRef: ref }))) { setF(blank); setRef(`c${Date.now().toString(36)}`) } }
+  return (
+    <div className="rounded-lg border border-slate-200 p-2 space-y-1.5" data-testid="ph-expense">
+      <b>Add expense</b>
+      <select className="input" value={f.head} onChange={e => setF({ ...f, head: e.target.value })} data-testid="ph-exp-head">{heads.map(h => <option key={h}>{h}</option>)}</select>
+      <input className="input" inputMode="decimal" placeholder="Amount (₹)" value={f.amount} onChange={e => setF({ ...f, amount: e.target.value })} data-testid="ph-exp-amount" />
+      {fuel && <div className="grid grid-cols-2 gap-1.5"><input className="input" inputMode="decimal" placeholder="Litres" value={f.litres} onChange={e => setF({ ...f, litres: e.target.value })} data-testid="ph-exp-litres" /><input className="input" inputMode="decimal" placeholder="Rate / L" value={f.rate} onChange={e => setF({ ...f, rate: e.target.value })} data-testid="ph-exp-rate" /><input className="input col-span-2" placeholder="Bill number" value={f.invoice} onChange={e => setF({ ...f, invoice: e.target.value })} data-testid="ph-exp-invoice" /></div>}
+      {limit && <div className="text-[11px] bg-amber-50 text-amber-800 rounded px-1.5 py-1" data-testid="ph-exp-limit">Over the ₹{limit} limit for this head. A reason is required and the Transport Manager must approve.</div>}
+      <input className="input" placeholder={limit ? 'Reason (required)' : 'Note (optional)'} value={f.desc} onChange={e => setF({ ...f, desc: e.target.value })} data-testid="ph-exp-desc" />
+      <button className={f.photo ? 'btn-secondary w-full' : 'btn-secondary w-full border-dashed'} data-testid="ph-exp-photo" onClick={() => setF({ ...f, photo: `BILL_${ref}.jpg` })}>{f.photo ? `📷 ${f.photo}` : '📷 Capture bill photo (simulated)'}</button>
+      <button className="btn-primary w-full" data-testid="ph-exp-save" onClick={save}>Save expense</button>
+      <div className="text-[10px] text-slate-400">Saved on the phone first. It syncs when online; saving twice with the same entry never creates two expenses.</div>
+      <div data-testid="ph-exp-list">
+        {queued.filter(e => ['pending', 'failed', 'conflict'].includes(e.status)).map(e => <div key={e.id} className="border-t border-slate-100 py-1 flex justify-between" data-testid="ph-exp-item"><span>{e.summary}</span><b className="text-amber-700">pending sync</b></div>)}
+        {synced.map(e => <div key={e.id} className="border-t border-slate-100 py-1 flex justify-between" data-testid="ph-exp-item"><span>{e.head} · ₹{e.amount}</span><span className="text-emerald-700">synced · {e.expNo}{e.flags.includes('OVER_LIMIT') ? ' · awaiting approval' : ''}</span></div>)}
       </div>
     </div>
   )

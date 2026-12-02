@@ -1,8 +1,8 @@
 // Driver-app events (TRP-010..012, TRP-015, TRP-019/020, BR-07, BR-14).
 // One pure engine is used twice: (1) by the phone, to show the device's local state before sync,
 // and (2) by the server sync, to apply the event for real. Event time and sync time are never merged.
-import { RuleError, closureIssues, geoCheck, lastReading, nextStop, stopSig } from './rules'
-import type { Db, Expense, OfflineEvent, Settings, Trip } from './types'
+import { RuleError, closureIssues, findDuplicate, geoCheck, lastReading, nextStop, overLimit, stopSig } from './rules'
+import type { AuditEntry, Db, Expense, OfflineEvent, Settings, Trip } from './types'
 
 export interface ApplyCtx { by: string; expenses: Expense[]; skipSeqCheck?: boolean; requireLoading?: boolean }
 
@@ -92,6 +92,34 @@ export function conflictOf(db: Db, e: OfflineEvent): string | undefined {
   return undefined
 }
 
+const nextId = (d: Db, p: string) => { d.counters[p] = (d.counters[p] ?? 0) + 1; return `${p}-${String(d.counters[p]).padStart(4, '0')}` }
+
+/** TEX-001..004 / TRP-018: a driver's expense reaches the server with the same duplicate and limit rules as office entry. */
+function applyDriverExpense(d: Db, s: Settings, e: OfflineEvent, syncTime: string, by: string): string {
+  const t = d.trips.find(x => x.id === e.tripId)
+  const v = t && d.vehicles.find(x => x.id === t.vehicleId)
+  if (!t || !v) throw new RuleError('TRP-020', 'Trip not found')
+  const p = e.payload, head = String(p.head), amount = Number(p.amount), invoiceNo = String(p.invoiceNo ?? '').trim() || undefined
+  if (d.expenses.some(x => x.createdBy === by && x.tripId === t.id && x.eventTime === e.eventTime && x.amount === amount && x.head === head)) throw new RuleError('TRP-020', 'This expense already exists on the server')
+  const dup = findDuplicate(d.expenses, { vehicleId: v.id, dateTime: e.eventTime, amount, head, invoiceNo })
+  const limit = overLimit(s, head, amount)
+  const eid = nextId(d, 'EXP'), expNo = eid.replace('EXP', 'EX'), litres = Number(p.litres) || undefined, rate = Number(p.rate) || undefined
+  const flags = [...(dup.exact ? ['DUPLICATE'] : dup.probable ? ['POSSIBLE_DUPLICATE'] : []), ...(limit ? ['OVER_LIMIT'] : [])]
+  d.expenses.push({
+    id: eid, expNo, kind: head === 'Fuel / Diesel' ? 'fuel' : 'trip', head, vehicleId: v.id, tripId: t.id, driverId: t.driverId, dateTime: e.eventTime, amount, mode: 'cash', litres, rate,
+    station: undefined, invoiceNo, fuelType: head === 'Fuel / Diesel' ? v.fuelType : undefined, description: String(p.description ?? '') || undefined, evidence: p.photo ? [String(p.photo)] : [],
+    status: 'submitted', erpStatus: 'not_sent', costCentre: `CC-${t.branch}01`, source: 'driver_app', flags, duplicateOfId: dup.exact?.id, createdBy: by, eventTime: e.eventTime, syncTime, version: 1,
+  })
+  const audit = (action: string, extra: Partial<AuditEntry> = {}) => d.audit.unshift({ id: nextId(d, 'AUD'), ts: syncTime, entity: 'Expense', entityId: eid, entityLabel: expNo, action, user: by, role: 'driver', device: e.deviceId, ...extra })
+  audit('submitted', { field: head, newValue: `₹${amount} · ${v.regNo} · ${t.tripNo}`, reason: `entered offline ${e.eventTime}, synced ${syncTime}` })
+  if (limit) {
+    const apr = nextId(d, 'APR'), why = String(p.description ?? '').trim() || 'Over the configured limit'
+    d.approvals.unshift({ id: apr, type: 'expense_over_limit', refId: eid, refLabel: `${expNo} · ${head}`, requestedBy: by, requestedAt: syncTime, reason: why, details: { Head: head, Amount: amount, Limit: limit, Vehicle: v.regNo }, approverRole: 'approver', status: 'pending', history: [{ at: syncTime, by, role: 'driver', action: 'submitted', comment: why }], amount })
+  }
+  if (dup.exact) audit('duplicate_detected', { reason: `Same vehicle, date, amount, head and reference as ${dup.exact.expNo}` })
+  return `${expNo} · ${head} · ₹${amount}${limit ? ' (over limit: sent for approval)' : ''}${dup.exact ? ' (held as duplicate)' : ''}`
+}
+
 /** Applies an event to a (draft) Db. Returns a short description for the audit trail. */
 export function applyEventToDb(d: Db, s: Settings, e: OfflineEvent, syncTime: string, skipSeqCheck: boolean, by: string): string {
   if (e.kind === 'attendance') {
@@ -106,6 +134,7 @@ export function applyEventToDb(d: Db, s: Settings, e: OfflineEvent, syncTime: st
     })
     return geo.valid ? `Present, ${geo.distanceM} m from site (valid)` : `Present, ${geo.distanceM} m from site (OUTSIDE geo-fence)`
   }
+  if (e.kind === 'expense') return applyDriverExpense(d, s, e, syncTime, by)
   const idx = d.trips.findIndex(t => t.id === e.tripId)
   if (idx < 0) throw new RuleError('TRP-020', 'Trip not found')
   d.trips[idx] = applyEventToTrip(d.trips[idx], e, syncTime, { by, expenses: d.expenses, skipSeqCheck, requireLoading: s.requireLoadingMilestones })

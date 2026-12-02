@@ -10,7 +10,8 @@ import { FleetPage } from './pages/FleetPages'
 import { InventoryPage, MaintenancePage, WorkshopPage } from './pages/PhaseC'
 import { ApprovalsPage, AuditPage, SettingsPage } from './pages/Control'
 import { IntegrationsPage, ReportsPage } from './pages/PhaseD'
-import { AiPage, CoveragePage, DemoPage } from './pages/Later'
+import { CoveragePage, DemoPage } from './pages/Later'
+import { AiPage } from './pages/AiPage'
 import { TripDetail } from './pages/TripDetail'
 
 function Restricted({ route }: { route: string }) {

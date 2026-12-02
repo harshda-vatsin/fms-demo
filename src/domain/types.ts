@@ -103,6 +103,7 @@ export interface Expense {
   status: ExpenseStatus; erpStatus: ErpStatus; erpDocNo?: string; erpError?: string; costCentre?: string
   source: 'driver_app' | 'office' | 'fuel_card' | 'fastag_feed' | 'ocr'
   flags: string[]; duplicateOfId?: string; amendOfId?: string; reversalOfId?: string
+  erpReversalDocNo?: string; reversalNote?: string
   createdBy: string; eventTime: string; syncTime?: string; version: number
 }
 export interface FeedTxn {
@@ -112,7 +113,12 @@ export interface FeedTxn {
 export interface Advance {
   id: string; tripId: string; driverId: string; amount: number; paidOn: string; ref: string
   mode: 'cash' | 'bank'; status: 'open' | 'partially_settled' | 'settled'
-  settlements: { id: string; at: string; by: string; expensesTotal: number; returned: number; payable: number; note: string }[]
+  settlements: Settlement[]
+}
+/** One settlement of an advance. Only an approved settlement moves the balance. returned = driver gives cash back; paid = company pays the driver. */
+export interface Settlement {
+  id: string; at: string; by: string; expensesTotal: number; returned: number; payable: number; note: string
+  status: 'pending' | 'approved' | 'rejected'; approvalId: string; erpStatus: ErpStatus; erpDocNo?: string; erpError?: string
 }
 
 // ---------- Approvals ----------
@@ -193,12 +199,14 @@ export interface Notification { id: string; driverId: string; ts: string; title:
 // ---------- AI ----------
 export interface AiFlag {
   id: string; expenseId: string; score: number; reasons: string[]; sourceData: Record<string, string | number>
+  rules: string[]; fingerprint: string; sources: { label: string; ref: string }[]
   status: 'open' | 'confirmed' | 'overridden'; reviewedBy?: string; reviewedAt?: string; reviewNote?: string
 }
 export interface OcrDoc {
   id: string; fileName: string; kind: 'fuel_bill' | 'invoice'; uploadedAt: string
   extracted: Record<string, string>; confidence: Record<string, number>; status: 'extracted' | 'validated' | 'posted' | 'discarded'
   validatedBy?: string; expenseId?: string
+  originalLines: string[]; validated?: Record<string, string>; checkedLow?: string[]; validatedAt?: string; postedBy?: string; postedAt?: string
 }
 
 // ---------- Audit ----------
@@ -219,6 +227,8 @@ export interface Settings {
   reminderDays: number[]                     // document-expiry reminder thresholds (FLT-004)
   jobCardApprovalLimit: number               // estimates above this need approval (WS-003)
   requireLoadingMilestones: boolean          // when true, dispatch must be recorded before delivery and closure (TRP-011)
+  aiEnabled: boolean                         // AI-006 global switch: off disables anomaly flagging and OCR
+  plannedCostPerKm: number                   // demo standard used for planned-vs-actual trip cost (TEX-008)
 }
 
 export interface Db {

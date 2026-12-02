@@ -6,6 +6,7 @@ import { EXPENSE_HEADS } from '../../domain/seed'
 import { fmtDateTime, fmtINR, nowISO } from '../../lib/clock'
 import { Badge, Card, DataTable, PageHeader, Ribbon, Status, Tabs } from '../components/ui'
 import { go } from '../router'
+import { AdvancesTab, MisTab } from './TexPanels'
 import type { Db, Expense } from '../../domain/types'
 
 const sum = (xs: { amount: number }[]) => xs.reduce((s, x) => s + x.amount, 0)
@@ -27,6 +28,7 @@ export function ExpensesPage() {
   const [selId, setSelId] = useState<string | null>(null)
   const [reason, setReason] = useState(''), [feedReason, setFeedReason] = useState('')
   const [cf, setCf] = useState(blankForm())
+  const [ed, setEd] = useState({ amount: '', head: '', description: '', corr: '' })
 
   const veh = (id?: string) => db.vehicles.find(v => v.id === id)
   const trip = (id?: string) => db.trips.find(t => t.id === id)
@@ -81,13 +83,13 @@ export function ExpensesPage() {
       {erpFail && <div className="mb-3 text-sm bg-red-50 border border-red-200 text-red-700 rounded-md px-3 py-2" data-testid="erp-fail-banner">ERP failure is forced (simulated). The next posting will fail with ERP-503 and can be retried after clearing it.</div>}
       <Tabs value={tab} onChange={setTab} tabs={[
         { id: 'all', label: 'Expense register', count: all.length }, { id: 'capture', label: 'Capture expense' },
-        { id: 'feed', label: 'Statement feed & reconciliation', count: db.feed.filter(f => !f.matchedExpenseId).length || undefined }, { id: 'adv', label: 'Advances', count: db.advances.length }]} />
+        { id: 'feed', label: 'Statement feed & reconciliation', count: db.feed.filter(f => !f.matchedExpenseId).length || undefined }, { id: 'adv', label: 'Advances', count: db.advances.length }, { id: 'mis', label: 'Trip cost MIS' }]} />
 
       {tab === 'all' && (
         <div className="space-y-4">
           <Card>
             <label className="flex items-center gap-2 px-3 pt-3 text-sm"><input type="checkbox" checked={onlyEx} onChange={e => setOnlyEx(e.target.checked)} data-testid="only-exceptions" /> Show exceptions only (duplicate, over limit, ERP failed)</label>
-            <DataTable testid="exp-table" rows={rows} pageSize={10} onRow={e => { setSelId(e.id); setReason('') }} searchText={e => `${e.expNo} ${e.head} ${veh(e.vehicleId)?.regNo} ${trip(e.tripId)?.tripNo} ${e.txnId} ${e.invoiceNo}`}
+            <DataTable testid="exp-table" rows={rows} pageSize={10} onRow={e => { setSelId(e.id); setReason(''); setEd({ amount: String(e.amount), head: e.head, description: e.description ?? '', corr: '' }) }} searchText={e => `${e.expNo} ${e.head} ${veh(e.vehicleId)?.regNo} ${trip(e.tripId)?.tripNo} ${e.txnId} ${e.invoiceNo} ${e.erpDocNo ?? ''}`}
               cols={[
                 { key: 'no', header: 'Exp. no.', render: e => <b className="font-mono text-xs">{e.expNo}</b> },
                 { key: 'dt', header: 'Date', sort: e => e.dateTime, render: e => fmtDateTime(e.dateTime) },
@@ -138,10 +140,29 @@ export function ExpensesPage() {
                     <button className="btn-secondary" data-testid="exp-delete" onClick={() => act(() => S.attemptDelete('Expense'))}>Delete</button>
                   </div>
                   <div className="text-[11px] text-slate-500">Flow: submitted → verified (Accounts) → approved (Transport Manager) → posted (Accounts). Records are never deleted.</div>
+                  {(mayEnter || can(user.role, 'expense.amend')) && sel.erpStatus !== 'posted' && !['cancelled', 'reversed', 'rejected'].includes(sel.status) && (
+                    <div className="border-t border-slate-100 pt-2 space-y-1.5" data-testid="exp-edit">
+                      <div className="label">Edit (reason above is mandatory; before/after is audited)</div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <input className="input" value={ed.amount} onChange={e => setEd({ ...ed, amount: e.target.value })} data-testid="exp-edit-amount" aria-label="Amount" />
+                        <select className="input" value={ed.head} onChange={e => setEd({ ...ed, head: e.target.value })} data-testid="exp-edit-head" aria-label="Head">{EXPENSE_HEADS.map(h => <option key={h}>{h}</option>)}</select>
+                        <input className="input col-span-2" placeholder="Description" value={ed.description} onChange={e => setEd({ ...ed, description: e.target.value })} data-testid="exp-edit-desc" />
+                      </div>
+                      <button className="btn-secondary" data-testid="exp-edit-save" onClick={() => act(() => S.amendExpense(sel.id, { amount: Number(ed.amount), head: ed.head, description: ed.description }, reason))}>Save edit</button>
+                    </div>)}
+                  {sel.erpStatus === 'posted' && sel.status !== 'reversed' && can(user.role, 'expense.amend') && (
+                    <div className="border-t border-slate-100 pt-2 space-y-1.5" data-testid="exp-reversal">
+                      <div className="label">Posted to ERP: controlled reversal (TEX-009)</div>
+                      <input className="input" placeholder="Corrected amount (optional: re-enter as a new expense)" value={ed.corr} onChange={e => setEd({ ...ed, corr: e.target.value })} data-testid="exp-corr-amount" />
+                      <button className="btn-secondary" data-testid="exp-reverse" onClick={() => act(() => S.requestExpenseReversal(sel.id, reason, ed.corr ? Number(ed.corr) : undefined))}>Request reversal / amendment</button>
+                    </div>)}
+                  {sel.flags.includes('REVERSAL_ERP_FAILED') && can(user.role, 'expense.amend') && <button className="btn-primary" data-testid="exp-retry-reversal" onClick={() => act(() => S.retryReversal(sel.id))}>Retry ERP reversal</button>}
+                  {sel.erpReversalDocNo && <div className="text-xs" data-testid="exp-reversal-doc">Reversed in ERP as <b className="font-mono">{sel.erpReversalDocNo}</b>{db.expenses.find(x => x.amendOfId === sel.id) && <> · corrected entry {db.expenses.find(x => x.amendOfId === sel.id)!.expNo}</>}</div>}
+                  {sel.amendOfId && <div className="text-xs" data-testid="exp-amend-of">Corrects {db.expenses.find(x => x.id === sel.amendOfId)?.expNo} (reversed)</div>}
                 </div>
                 <div className="lg:col-span-3" data-testid="exp-history"><div className="label">History</div>
                   {!selAudit.length && <div className="text-xs text-slate-500">No history entries.</div>}
-                  {selAudit.map(a => <div key={a.id} className="text-xs border-t border-slate-100 py-1">{fmtDateTime(a.ts)} · <b>{a.action.replace(/_/g, ' ')}</b> · {a.user} ({a.role}){a.newValue ? ` · ${a.oldValue ? `${a.oldValue} → ` : ''}${a.newValue}` : ''}{a.reason ? ` · ${a.reason}` : ''}</div>)}</div>
+                  {selAudit.map(a => <div key={a.id} className="text-xs border-t border-slate-100 py-1">{fmtDateTime(a.ts)} · <b>{a.action.replace(/_/g, ' ')}</b> · {a.user} ({a.role}){a.newValue ? ` · ${a.action === 'edited' && a.field ? `${a.field}: ` : ''}${a.oldValue ? `${a.oldValue} → ` : ''}${a.newValue}` : ''}{a.reason ? ` · ${a.reason}` : ''}</div>)}</div>
               </div>
             </Card>)}
         </div>
@@ -220,16 +241,8 @@ export function ExpensesPage() {
         </div>
       )}
 
-      {tab === 'adv' && (
-        <Card><DataTable testid="adv-table" rows={db.advances} empty="No advances"
-          cols={[
-            { key: 'trip', header: 'Trip', render: a => trip(a.tripId)?.tripNo },
-            { key: 'drv', header: 'Driver', render: a => db.drivers.find(d => d.id === a.driverId)?.name },
-            { key: 'amt', header: 'Advance', className: 'text-right', render: a => fmtINR(a.amount) },
-            { key: 'ref', header: 'Payment ref', render: a => <span className="font-mono text-xs">{a.ref}</span> },
-            { key: 'st', header: 'Status', render: a => <Status value={a.status} /> },
-          ]} /></Card>
-      )}
+      {tab === 'adv' && <AdvancesTab />}
+      {tab === 'mis' && <MisTab />}
     </div>
   )
 }

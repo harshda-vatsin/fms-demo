@@ -10,9 +10,11 @@ import {
 } from './domain/rules'
 import { applyEventToDb, conflictOf, overlayTrip } from './domain/events'
 import { authorise, findEndpoint } from './domain/api'
+import { cannedBill, ocrIssues, scanExpenses, OCR_FIELDS, parseNum } from './domain/ai'
+import { advanceStatus, advanceView } from './domain/tex'
 import { NO_FILTERS, buildReport } from './domain/reports'
 import type {
-  Accident, Actor, ApiCallLog, Approval, AttendanceStatus, AuditEntry, DayStatus, Db, DocOwner, Expense, ExpenseKind, Maintenance, OfflineEvent, Ownership, Role,
+  Accident, Actor, Advance, ApiCallLog, Approval, OcrDoc, Settlement, AttendanceStatus, AuditEntry, DayStatus, Db, DocOwner, Expense, ExpenseKind, Maintenance, OfflineEvent, Ownership, Role,
   Settings, Stop, StockTxn, Trip, User,
 } from './domain/types'
 
@@ -20,7 +22,10 @@ export interface ManualTripInput { branch: string; ownership: Ownership; vehicle
 export interface ExpenseInput {
   kind: ExpenseKind; head?: string; vehicleId: string; tripId: string; dateTime: string; amount: number; mode: Expense['mode']
   litres?: number; rate?: number; odometer?: number; station?: string; plaza?: string; txnId?: string; invoiceNo?: string; description?: string; evidence: string[]
+  source?: Expense['source']
 }
+export interface DriverExpenseInput { head: string; amount: number; litres?: number; rate?: number; invoiceNo?: string; description?: string; photo: string; clientRef: string }
+export interface ExpensePatch { head?: string; amount?: number; description?: string; litres?: number; rate?: number; invoiceNo?: string }
 export interface DocUploadInput { ownerType: DocOwner; ownerId: string; kind: string; number: string; issueDate: string; expiryDate: string | null; fileName: string }
 export type MaintenanceInput = Omit<Maintenance, 'id' | 'createdBy'>
 export type AccidentInput = Omit<Accident, 'id' | 'status'>
@@ -81,6 +86,23 @@ interface State {
   callApi(i: ApiCallInput): ApiCallLog
   replayApi(callId: string): ApiCallLog
   testWebhook(id: string): void
+
+  // DEMO-17 / 18 / AI-006
+  setAiEnabled(on: boolean): void
+  aiScan(): number
+  aiReview(flagId: string, action: 'confirmed' | 'overridden', note: string): void
+  loadAnomalySamples(): void
+  ocrUpload(): OcrDoc
+  ocrValidate(id: string, values: Record<string, string>, checked: string[]): void
+  ocrConfirm(id: string): Expense
+  // DEMO-19 / 20
+  driverAddExpense(tripId: string, i: DriverExpenseInput): void
+  amendExpense(id: string, patch: ExpensePatch, reason: string): void
+  issueAdvance(tripId: string, amount: number, mode: Advance['mode']): void
+  requestSettlement(advId: string, returned: number, paid: number, note: string): void
+  retrySettlement(advId: string, settlementId: string): void
+  requestExpenseReversal(id: string, reason: string, replacementAmount?: number): void
+  retryReversal(id: string): void
   advanceClock(days: number): void
   // Phase (b) gaps
   createManualTrip(i: ManualTripInput): Trip
@@ -224,6 +246,45 @@ export const useStore = create<State>((set, get) => {
     })
     get().notify(status < 300 ? 'success' : 'error', `${method} ${path} → ${status} · ${log.refId}${outcome === 'replayed' ? ' (replayed: no duplicate)' : ''}`)
     return log
+  }
+  const aiOn = () => {
+    need('ai.use')
+    if (!get().settings.aiEnabled) throw new RuleError('AI-006', 'AI features are switched off by the administrator (AI governance). Nothing was processed.')
+  }
+  const erpEvent = (d: Db, nid: (p: string) => string, entity: string, refId: string, key: string, ok: boolean, err?: string) => {
+    let ev = d.integrationEvents.find(v => v.idempotencyKey === key)
+    if (!ev) { ev = { id: nid('INT'), system: 'ERP/Oracle', direction: 'out', entity, refId, ts: nowISO(), status: 'pending', attempts: 0, idempotencyKey: key, payload: `{"ref":"${refId}"}` }; d.integrationEvents.unshift(ev) }
+    ev.attempts += 1; ev.lastAttemptAt = nowISO()
+    if (ok) { ev.status = 'success'; ev.error = undefined; ev.httpStatus = 201 } else { ev.status = 'failed'; ev.error = err; ev.httpStatus = 503 }
+  }
+  type Audit = (e: Omit<AuditEntry, 'id' | 'ts' | 'user' | 'role'>) => void
+  const ERP_DOWN = 'ERP-503: Oracle posting service unavailable (simulated)'
+  const postSettlementErp = (d: Db, nid: (p: string) => string, audit: Audit, adv: Advance, st: Settlement, fail: boolean) => {
+    const key = `ERP-advance_settlement-${st.id}`, trip = d.trips.find(t => t.id === adv.tripId)
+    if (fail) { st.erpStatus = 'failed'; st.erpError = ERP_DOWN; erpEvent(d, nid, 'advance_settlement', st.id, key, false, ERP_DOWN); audit({ entity: 'Advance', entityId: adv.id, entityLabel: `${trip?.tripNo} advance`, action: 'erp_posting_failed', field: 'ERP status', oldValue: 'not sent', newValue: 'failed', reason: ERP_DOWN }) }
+    else { st.erpStatus = 'posted'; st.erpError = undefined; st.erpDocNo = `ERP-AS-${(d.counters.ERPAS = (d.counters.ERPAS ?? 7100) + 1)}`; erpEvent(d, nid, 'advance_settlement', st.id, key, true); audit({ entity: 'Advance', entityId: adv.id, entityLabel: `${trip?.tripNo} advance`, action: 'erp_posted', field: 'ERP document', oldValue: '-', newValue: st.erpDocNo }) }
+  }
+  /** TEX-009: ERP reversal of a posted expense after approval; optional corrected re-entry. Returns false when the (simulated) ERP is down. */
+  const applyReversal = (d: Db, nid: (p: string) => string, audit: Audit, ex: Expense, apr: Approval, fail: boolean) => {
+    const key = `ERP-expense_reversal-${ex.expNo}`
+    if (fail) {
+      ex.flags = [...new Set([...ex.flags, 'REVERSAL_ERP_FAILED'])]; ex.erpError = ERP_DOWN
+      erpEvent(d, nid, 'expense_reversal', ex.expNo, key, false, ERP_DOWN)
+      audit({ entity: 'Expense', entityId: ex.id, entityLabel: ex.expNo, action: 'erp_reversal_failed', field: 'ERP status', oldValue: 'posted', newValue: 'posted (reversal failed)', reason: ERP_DOWN })
+      return false
+    }
+    ex.flags = ex.flags.filter(f => f !== 'REVERSAL_ERP_FAILED'); ex.erpError = undefined
+    ex.status = 'reversed'; ex.version += 1; ex.erpReversalDocNo = `ERP-RV-${(d.counters.ERPRV = (d.counters.ERPRV ?? 9200) + 1)}`; ex.reversalNote = apr.reason
+    erpEvent(d, nid, 'expense_reversal', ex.expNo, key, true)
+    audit({ entity: 'Expense', entityId: ex.id, entityLabel: ex.expNo, action: 'reversed', field: 'status', oldValue: `posted ${ex.erpDocNo}`, newValue: `reversed ${ex.erpReversalDocNo}`, reason: apr.reason })
+    const repl = Number(apr.details['Corrected amount'] ?? 0)
+    if (repl > 0) {
+      const eid = nid('EXP')
+      const copy: Expense = { ...structuredClone(ex), id: eid, expNo: eid.replace('EXP', 'EX'), amount: repl, litres: ex.rate ? Math.round((repl / ex.rate) * 10) / 10 : ex.litres, status: 'submitted', erpStatus: 'not_sent', erpDocNo: undefined, erpReversalDocNo: undefined, erpError: undefined, reversalNote: undefined, flags: [], duplicateOfId: undefined, amendOfId: ex.id, createdBy: apr.requestedBy, eventTime: nowISO(), syncTime: undefined, version: 1 }
+      d.expenses.push(copy)
+      audit({ entity: 'Expense', entityId: eid, entityLabel: copy.expNo, action: 'created_as_amendment', field: 'amount', oldValue: `₹${ex.amount} (${ex.expNo})`, newValue: `₹${repl}`, reason: apr.reason })
+    }
+    return true
   }
   /** The signed-in driver's local view of an assigned trip (server state + unsynced device events). */
   const driverTrip = (tripId: string): Trip => {
@@ -396,6 +457,18 @@ export const useStore = create<State>((set, get) => {
           trip.exceptions.push({ id: nid('EXC'), kind: 'closure', reason: a.reason, by: a.requestedBy, at: nowISO(), approvedBy: user.name, detail: 'Approved exception to BR-07 mandatory closure milestones' })
         if (a.type === 'job_card_estimate') { const jc = d.jobCards.find(x => x.id === a.refId); if (jc) jc.status = action === 'approved' ? 'wip' : 'open' }
         if (a.type === 'expense_over_limit') { const ex = d.expenses.find(x => x.id === a.refId); if (ex && action === 'rejected') ex.status = 'rejected' }
+        if (a.type === 'advance_settlement') {
+          const adv = d.advances.find(x => x.id === a.refId), st = adv?.settlements.find(x => x.approvalId === a.id)
+          if (adv && st) {
+            st.status = action === 'approved' ? 'approved' : 'rejected'
+            if (action === 'approved') postSettlementErp(d, nid, audit, adv, st, get().sim.erpFail)
+            adv.status = advanceStatus(d, adv)
+          }
+        }
+        if (a.type === 'expense_reversal' && action === 'approved') {
+          const ex = d.expenses.find(x => x.id === a.refId)
+          if (ex) applyReversal(d, nid, audit, ex, a, get().sim.erpFail)
+        }
         if (a.type === 'stock_adjustment' || a.type === 'stock_clearance') {
           const tx = d.stock.find(x => x.id === a.refId)
           if (tx) {
@@ -435,6 +508,231 @@ export const useStore = create<State>((set, get) => {
       mutate((d, { id: nid }) => deliverWebhook(d, nid, w.event, `TEST-${nid('WHT').slice(-4)}`))
       get().notify('success', `Test event "${w.event}" delivered (simulated: no external endpoint is contacted)`)
     },
+    // ---- AI features (DEMO-17 / DEMO-18 / AI-006) ----
+    setAiEnabled(on) {
+      need('settings.admin')
+      const was = get().settings.aiEnabled
+      mutate((d, { audit }) => { audit({ entity: 'AI governance', entityId: 'AI', entityLabel: 'AI features', action: on ? 'ai_enabled' : 'ai_disabled', field: 'enabled', oldValue: String(was), newValue: String(on) }) })
+      set({ settings: { ...get().settings, aiEnabled: on } })
+      get().notify(on ? 'info' : 'warn', on ? 'AI features switched ON' : 'AI features switched OFF: anomaly flagging and OCR are disabled everywhere')
+    },
+    aiScan() {
+      aiOn()
+      const found = scanExpenses(get().db, get().settings)
+      let added = 0
+      mutate((d, { id, audit }) => {
+        const keep = new Set(found.map(f => f.fingerprint))
+        d.aiFlags = d.aiFlags.filter(f => f.status !== 'open' || keep.has(f.fingerprint))
+        for (const f of found) {
+          if (d.aiFlags.some(x => x.fingerprint === f.fingerprint)) continue
+          d.aiFlags.push({ id: id('AIF'), expenseId: f.expenseId, score: f.score, reasons: f.reasons, sourceData: f.sourceData, rules: f.rules, fingerprint: f.fingerprint, sources: f.sources, status: 'open' }); added++
+        }
+        audit({ entity: 'AI', entityId: 'scan', entityLabel: 'Anomaly scan', action: 'ai_scan', field: 'flags', newValue: `${found.length} flagged, ${added} new`, reason: 'Rule-based scoring; no expense was changed' })
+      })
+      get().notify('info', `Scan complete: ${found.length} expense(s) flagged (${added} new). No expense was approved, rejected or posted.`)
+      return added
+    },
+    aiReview(flagId, action, note) {
+      aiOn()
+      if (!note.trim()) throw new RuleError('AI-006', 'A note is mandatory to confirm or override a flag')
+      const f = get().db.aiFlags.find(x => x.id === flagId)
+      if (!f) throw new RuleError('AI-002', 'Flag not found')
+      if (f.status !== 'open') throw new RuleError('AI-006', 'This flag has already been reviewed')
+      mutate((d, { user, audit }) => {
+        const x = d.aiFlags.find(v => v.id === flagId)!
+        x.status = action; x.reviewedBy = user.name; x.reviewedAt = nowISO(); x.reviewNote = note.trim()
+        const e = d.expenses.find(v => v.id === x.expenseId)
+        audit({ entity: 'AI flag', entityId: x.id, entityLabel: e?.expNo ?? x.expenseId, action: `ai_flag_${action}`, field: 'status', oldValue: 'open', newValue: action, reason: note.trim() })
+      })
+      get().notify('success', action === 'overridden' ? 'Flag overridden with your note. The expense itself was not changed.' : 'Flag confirmed. Handle the expense through the normal workflow; it was not changed.')
+    },
+    loadAnomalySamples() {
+      aiOn(); need('expense.enter')
+      const { db } = get()
+      if (db.expenses.some(e => e.invoiceNo === 'SAMPLE-INV-001')) throw new RuleError('AI-002', 'The sample anomalies are already loaded')
+      const closed = db.trips.filter(t => t.status === 'closed' && t.vehicleId && t.openingKm != null && t.closingKm != null)
+      const big = closed.find(t => db.vehicles.find(v => v.id === t.vehicleId)?.type === 'Truck 10W') ?? closed[0]
+      const other = closed.find(t => t.id !== big?.id) ?? closed[0]
+      if (!big || !other) throw new RuleError('AI-002', 'No closed trips to attach sample expenses to')
+      const S = get()
+      S.addExpense({ kind: 'fuel', vehicleId: big.vehicleId!, tripId: big.id, dateTime: big.closedAt ?? big.plannedStart, amount: Math.round(420 * 91.5), mode: 'cash', litres: 420, rate: 91.5, odometer: big.openingKm! + 40, station: 'Sample fuel stop', invoiceNo: 'SAMPLE-INV-001', evidence: ['sample_bill.jpg'], description: 'Sample (DEMO-17): fill larger than the tank' })
+      S.addExpense({ kind: 'trip', head: 'Driver Bata / Allowance', vehicleId: other.vehicleId!, tripId: other.id, dateTime: other.closedAt ?? other.plannedStart, amount: 2400, mode: 'cash', evidence: [], description: 'Sample (DEMO-17): allowance claim far above usual' })
+      S.addExpense({ kind: 'trip', head: 'Food', vehicleId: other.vehicleId!, tripId: other.id, dateTime: `${addDays(other.plannedStart.slice(0, 10), -9)}T12:00:00`, amount: 250, mode: 'cash', evidence: ['sample_receipt.jpg'], description: 'Sample (DEMO-17): dated before the trip' })
+    },
+    ocrUpload() {
+      aiOn(); need('expense.enter')
+      const n = (get().db.counters.OCR ?? 0) + 1
+      const bill = cannedBill(get().db, n, today())
+      if (!bill) throw new RuleError('AI-004', 'No running trip to attach a sample bill to')
+      let docId = ''
+      mutate((d, { id, audit }) => {
+        d.counters.OCR = n
+        const doc: OcrDoc = { id: id('OCRD'), ...bill, kind: 'fuel_bill', uploadedAt: nowISO(), status: 'extracted' }
+        docId = doc.id
+        d.ocrDocs.unshift(doc)
+        audit({ entity: 'OCR', entityId: doc.id, entityLabel: bill.fileName, action: 'ocr_extracted', field: 'status', newValue: 'extracted (canned sample output)', reason: 'Awaiting human validation; original retained' })
+      })
+      get().notify('info', 'Sample bill "read". The extracted fields must be validated by an authorised user before anything is created.')
+      return get().db.ocrDocs.find(x => x.id === docId)!
+    },
+    ocrValidate(id, values, checked) {
+      aiOn(); need('expense.verify')
+      const doc = get().db.ocrDocs.find(x => x.id === id)
+      if (!doc) throw new RuleError('AI-004', 'Document not found')
+      if (doc.status === 'posted' || doc.status === 'discarded') throw new RuleError('AI-004', `This document is already ${doc.status}`)
+      const issues = ocrIssues(doc, values, checked)
+      if (issues.length) throw new RuleError('AI-004', issues.map(i => i.message).join(' · '))
+      mutate((d, { user, audit }) => {
+        const x = d.ocrDocs.find(v => v.id === id)!
+        x.validated = { ...values }; x.checkedLow = checked; x.status = 'validated'; x.validatedBy = user.name; x.validatedAt = nowISO()
+        for (const f of OCR_FIELDS) if ((values[f.key] ?? '').trim() !== x.extracted[f.key]) audit({ entity: 'OCR', entityId: x.id, entityLabel: x.fileName, action: 'ocr_field_corrected', field: f.label, oldValue: x.extracted[f.key], newValue: values[f.key].trim(), reason: 'User correction against the original document' })
+        audit({ entity: 'OCR', entityId: x.id, entityLabel: x.fileName, action: 'ocr_validated', field: 'status', oldValue: 'extracted', newValue: 'validated' })
+      })
+      get().notify('success', 'Fields validated. The expense can now be created by an authorised user.')
+    },
+    ocrConfirm(id) {
+      aiOn(); need('expense.verify'); need('expense.enter')
+      const { db } = get()
+      const doc = db.ocrDocs.find(x => x.id === id)
+      if (!doc) throw new RuleError('AI-004', 'Document not found')
+      if (doc.status !== 'validated' || !doc.validated) throw new RuleError('AI-004', 'Posting is blocked: the extracted fields have not been validated by an authorised user yet')
+      const v = doc.validated, veh = db.vehicles.find(x => x.regNo === v.regNo.trim())
+      if (!veh) throw new RuleError('AI-004', `Vehicle ${v.regNo} is not in the vehicle master`)
+      const trip = db.trips.find(t => t.vehicleId === veh.id && (t.status === 'started' || t.status === 'in_transit' || t.status === 'delivered')) ?? db.trips.find(t => t.vehicleId === veh.id)
+      if (!trip) throw new RuleError('AI-004', `No trip found for ${veh.regNo}`)
+      const res = get().addExpense({ kind: 'fuel', vehicleId: veh.id, tripId: trip.id, dateTime: v.date === today() ? nowISO() : `${v.date}T12:00:00`, amount: parseNum(v.amount), mode: 'cash', litres: parseNum(v.litres), rate: parseNum(v.rate), odometer: parseNum(v.odometer), station: v.vendor, invoiceNo: v.invoiceNo, evidence: [doc.fileName], source: 'ocr', description: `Created from OCR ${doc.id}, validated by ${doc.validatedBy}` })
+      mutate((d, { user, audit }) => {
+        const x = d.ocrDocs.find(q => q.id === id)!
+        x.status = 'posted'; x.expenseId = res.expense.id; x.postedBy = user.name; x.postedAt = nowISO()
+        audit({ entity: 'OCR', entityId: x.id, entityLabel: x.fileName, action: 'ocr_expense_created', field: 'expense', newValue: res.expense.expNo, reason: `Confirmed by ${user.name}; goes through verification, approval and ERP posting like any expense` })
+      })
+      return res.expense
+    },
+
+    // ---- Driver and office expense entry, amendment (DEMO-19: TEX-001..004, TRP-018/019) ----
+    driverAddExpense(tripId, i) {
+      const t = driverTrip(tripId)
+      if (!['started', 'in_transit', 'delivered'].includes(t.status)) throw new RuleError('TEX-001', 'Expenses can be added while the trip is running (started, in transit or delivered)')
+      const { settings } = get()
+      if (!EXPENSE_HEADS.includes(i.head) || i.head === 'FASTag / Toll') throw new RuleError('TEX-002', 'Choose one of the configured expense heads (FASTag comes from the statement feed)')
+      if (!(i.amount > 0)) throw new RuleError('TEX-001', 'Amount must be above 0')
+      if (i.head === 'Fuel / Diesel') {
+        if (!(Number(i.litres) > 0) || !(Number(i.rate) > 0)) throw new RuleError('FLT-008', 'Litres and rate are required for fuel')
+        if (Math.abs(i.litres! * i.rate! - i.amount) > Math.max(1, i.amount * 0.01)) throw new RuleError('FLT-010', `Amount ${i.amount} does not match litres × rate (${Math.round(i.litres! * i.rate!)})`)
+        if (!i.invoiceNo?.trim()) throw new RuleError('FLT-008', 'Fuel bill number is required')
+      }
+      if (i.head !== 'Driver Bata / Allowance' && !i.photo) throw new RuleError('FLT-010', 'Capture the bill photo first')
+      const limit = overLimit(settings, i.head, i.amount)
+      if (limit && !i.description?.trim()) throw new RuleError('TEX-004', `₹${i.amount} is over the ₹${limit} limit for "${i.head}". Add a reason; it will go to the Transport Manager for approval.`)
+      enqueue('expense', tripId, `Expense · ${i.head} · ₹${i.amount}`, { tripId, head: i.head, amount: i.amount, litres: i.litres ?? 0, rate: i.rate ?? 0, invoiceNo: i.invoiceNo ?? '', description: i.description ?? '', photo: i.photo, clientRef: i.clientRef }, `expense:${tripId}:${i.clientRef}`)
+    },
+    amendExpense(id, patch, reason) {
+      const { user, db, settings } = get()
+      if (!can(user.role, 'expense.enter') && !can(user.role, 'expense.amend')) throw new RuleError('SEC-001', `Role "${user.role}" is not permitted to edit expenses.`)
+      if (!reason.trim()) throw new RuleError('TEX-003', 'A reason is required for every edit')
+      const e = db.expenses.find(x => x.id === id)
+      if (!e) throw new RuleError('TEX-003', 'Expense not found')
+      if (['cancelled', 'reversed', 'rejected'].includes(e.status)) throw new RuleError('TEX-003', `This expense is ${e.status} and cannot be edited`)
+      if (e.erpStatus === 'posted') throw new RuleError('TEX-009', `${e.expNo} is posted to ERP (${e.erpDocNo}). It cannot be edited: request a controlled reversal, optionally with a corrected amount.`)
+      const next = { head: patch.head ?? e.head, amount: patch.amount ?? e.amount, description: patch.description ?? e.description, litres: patch.litres ?? e.litres, rate: patch.rate ?? e.rate, invoiceNo: patch.invoiceNo ?? e.invoiceNo }
+      if (!EXPENSE_HEADS.includes(next.head)) throw new RuleError('TEX-002', 'Choose a configured expense head')
+      if (!(next.amount > 0)) throw new RuleError('TEX-003', 'Amount must be above 0')
+      if (e.kind === 'fuel' && next.litres && next.rate && Math.abs(next.litres * next.rate - next.amount) > Math.max(1, next.amount * 0.01)) throw new RuleError('FLT-010', `Amount ${next.amount} does not match litres × rate (${Math.round(next.litres * next.rate)})`)
+      const fields: [keyof typeof next, string][] = [['head', 'Head'], ['amount', 'Amount'], ['description', 'Description'], ['litres', 'Litres'], ['rate', 'Rate'], ['invoiceNo', 'Invoice no.']]
+      const changes = fields.filter(([k]) => String(next[k] ?? '') !== String(e[k] ?? ''))
+      if (!changes.length) throw new RuleError('TEX-003', 'Nothing was changed')
+      const limit = e.kind === 'trip' ? overLimit(settings, next.head, next.amount) : undefined
+      mutate((d, { user: u, id: nid, audit }) => {
+        const x = d.expenses.find(v => v.id === id)!
+        const was = x.status
+        for (const [k, label] of changes) {
+          audit({ entity: 'Expense', entityId: x.id, entityLabel: x.expNo, action: 'edited', field: label, oldValue: String(x[k] ?? '-'), newValue: String(next[k] ?? '-'), reason: reason.trim() })
+          ;(x as unknown as Record<string, unknown>)[k] = next[k]
+        }
+        x.version += 1
+        if (was === 'verified' || was === 'approved') { x.status = 'submitted'; x.erpStatus = 'not_sent'; x.erpError = undefined; audit({ entity: 'Expense', entityId: x.id, entityLabel: x.expNo, action: 'returned_for_reverification', field: 'status', oldValue: was, newValue: 'submitted', reason: 'Edited after verification/approval: must be verified and approved again' }) }
+        x.flags = x.flags.filter(f => f !== 'OVER_LIMIT')
+        if (limit) {
+          x.flags.push('OVER_LIMIT')
+          if (!d.approvals.some(a => a.refId === x.id && a.type === 'expense_over_limit' && a.status === 'pending')) {
+            const apr = nid('APR')
+            d.approvals.unshift({ id: apr, type: 'expense_over_limit', refId: x.id, refLabel: `${x.expNo} · ${x.head}`, requestedBy: u.name, requestedAt: nowISO(), reason: reason.trim(), details: { Head: x.head, Amount: x.amount, Limit: limit, 'Changed by edit': 'yes' }, approverRole: 'approver', status: 'pending', history: [{ at: nowISO(), by: u.name, role: u.role, action: 'submitted', comment: reason.trim() }], amount: x.amount })
+          }
+        }
+      })
+      get().notify('success', `${e.expNo} updated (${changes.map(c => c[1]).join(', ')}). Before/after values are in its history.${limit ? ` Over the ₹${limit} limit: sent for approval.` : ''}`)
+    },
+
+    // ---- Advances, settlement, reversal (DEMO-20: TEX-005..009) ----
+    issueAdvance(tripId, amount, mode) {
+      need('expense.post')
+      const t = get().db.trips.find(x => x.id === tripId)
+      if (!t || !t.driverId) throw new RuleError('TEX-005', 'Select a trip that has a driver')
+      if (!(amount > 0)) throw new RuleError('TEX-005', 'Advance amount must be above 0')
+      mutate((d, { id, audit }) => {
+        const n = (d.counters.PAY = (d.counters.PAY ?? 29000) + 1)
+        const a: Advance = { id: id('ADV'), tripId, driverId: t.driverId!, amount, paidOn: today(), ref: `PAY-${n}`, mode, status: 'open', settlements: [] }
+        d.advances.push(a)
+        audit({ entity: 'Advance', entityId: a.id, entityLabel: `${t.tripNo} advance`, action: 'advance_issued', field: 'amount', newValue: `₹${amount} · ${a.ref} · ${mode}` })
+      })
+      get().notify('success', `Advance of ₹${amount} issued for ${t.tripNo}`)
+    },
+    requestSettlement(advId, returned, paid, note) {
+      need('expense.post')
+      const { db } = get()
+      const a = db.advances.find(x => x.id === advId)
+      if (!a) throw new RuleError('TEX-006', 'Advance not found')
+      const v = advanceView(db, a)
+      if (v.pending.length) throw new RuleError('TEX-006', 'A settlement for this advance is already waiting for approval')
+      if (!(returned >= 0) || !(paid >= 0) || (returned > 0 && paid > 0)) throw new RuleError('TEX-006', 'Enter either the cash returned by the driver or the amount paid to the driver')
+      if (returned + paid <= 0) throw new RuleError('TEX-006', 'Enter an amount to settle')
+      if (v.balance === 0) throw new RuleError('TEX-006', 'The advance balance is already nil')
+      if (v.balance > 0 && (paid > 0 || returned > v.balance)) throw new RuleError('TEX-006', `The driver owes ₹${v.balance}. Record cash returned up to that amount.`)
+      if (v.balance < 0 && (returned > 0 || paid > -v.balance)) throw new RuleError('TEX-006', `The company owes the driver ₹${-v.balance}. Record a payment up to that amount.`)
+      const trip = db.trips.find(t => t.id === a.tripId)!
+      mutate((d, { user, id, audit }) => {
+        const x = d.advances.find(q => q.id === advId)!
+        const apr = id('APR'), sid = id('STL')
+        x.settlements.push({ id: sid, at: nowISO(), by: user.name, expensesTotal: v.expenses, returned, payable: paid, note: note.trim(), status: 'pending', approvalId: apr, erpStatus: 'not_sent' })
+        const after = v.balance - returned + paid
+        d.approvals.unshift({ id: apr, type: 'advance_settlement', refId: x.id, refLabel: `${trip.tripNo} advance settlement`, requestedBy: user.name, requestedAt: nowISO(), reason: note.trim() || 'Advance settlement', details: { Advance: x.amount, 'Approved expenses': v.expenses, 'Balance before': v.balance, ...(returned ? { 'Cash returned by driver': returned } : { 'Paid to driver': paid }), 'Balance after': after }, approverRole: 'approver', status: 'pending', history: [{ at: nowISO(), by: user.name, role: user.role, action: 'submitted', comment: note.trim() || 'Advance settlement' }], amount: returned || paid })
+        audit({ entity: 'Advance', entityId: x.id, entityLabel: `${trip.tripNo} advance`, action: 'settlement_requested', field: 'balance', oldValue: String(v.balance), newValue: String(after), reason: note.trim() || undefined })
+      })
+      get().notify('info', 'Settlement sent to the Transport Manager. The balance changes only when it is approved.')
+    },
+    retrySettlement(advId, settlementId) {
+      need('expense.post')
+      const a = get().db.advances.find(x => x.id === advId), st = a?.settlements.find(x => x.id === settlementId)
+      if (!a || !st || st.status !== 'approved' || st.erpStatus === 'posted') throw new RuleError('ERP-003', 'Only an approved settlement that is not yet posted can be retried')
+      const fail = get().sim.erpFail
+      mutate((d, { id: nid, audit }) => { const x = d.advances.find(q => q.id === advId)!; postSettlementErp(d, nid, audit, x, x.settlements.find(q => q.id === settlementId)!, fail) })
+      const r = get().db.advances.find(x => x.id === advId)!.settlements.find(x => x.id === settlementId)!
+      get().notify(r.erpStatus === 'posted' ? 'success' : 'error', r.erpStatus === 'posted' ? `Posted to ERP as ${r.erpDocNo}` : `${r.erpError}. Retry again once ERP is back.`)
+    },
+    requestExpenseReversal(id, reason, replacementAmount) {
+      need('expense.amend')
+      if (!reason.trim()) throw new RuleError('TEX-009', 'A reason is required for a reversal')
+      const e = get().db.expenses.find(x => x.id === id)
+      if (!e || e.erpStatus !== 'posted' || e.status === 'reversed') throw new RuleError('TEX-009', 'Only an expense posted to ERP needs a controlled reversal')
+      if (get().db.approvals.some(a => a.refId === id && a.type === 'expense_reversal' && a.status === 'pending')) throw new RuleError('TEX-009', 'A reversal is already waiting for approval')
+      if (replacementAmount != null && !(replacementAmount > 0)) throw new RuleError('TEX-009', 'Corrected amount must be above 0')
+      mutate((d, { user, id: nid, audit }) => {
+        const apr = nid('APR')
+        d.approvals.unshift({ id: apr, type: 'expense_reversal', refId: id, refLabel: `${e.expNo} · ${e.head}`, requestedBy: user.name, requestedAt: nowISO(), reason: reason.trim(), details: { Expense: e.expNo, 'ERP document': e.erpDocNo ?? '-', Amount: e.amount, ...(replacementAmount ? { 'Corrected amount': replacementAmount } : {}) }, approverRole: 'approver', status: 'pending', history: [{ at: nowISO(), by: user.name, role: user.role, action: 'submitted', comment: reason.trim() }], amount: e.amount })
+        audit({ entity: 'Expense', entityId: id, entityLabel: e.expNo, action: 'reversal_requested', field: 'status', oldValue: `posted ${e.erpDocNo}`, newValue: 'reversal requested', reason: reason.trim() })
+      })
+      get().notify('info', 'Reversal sent for approval. The posted expense stays as it is until the Transport Manager approves.')
+    },
+    retryReversal(id) {
+      need('expense.amend')
+      const e = get().db.expenses.find(x => x.id === id), apr = get().db.approvals.find(a => a.refId === id && a.type === 'expense_reversal' && a.status === 'approved')
+      if (!e || !apr || !e.flags.includes('REVERSAL_ERP_FAILED')) throw new RuleError('TEX-009', 'No failed reversal to retry on this expense')
+      const fail = get().sim.erpFail
+      mutate((d, { id: nid, audit }) => { applyReversal(d, nid, audit, d.expenses.find(x => x.id === id)!, d.approvals.find(a => a.id === apr.id)!, fail) })
+      const x = get().db.expenses.find(q => q.id === id)!
+      get().notify(x.status === 'reversed' ? 'success' : 'error', x.status === 'reversed' ? `Reversed in ERP as ${x.erpReversalDocNo}` : `${x.erpError}. Retry again once ERP is back.`)
+    },
+
     advanceClock(days) {
       const iso = addDays(today(), days)
       setClockDate(iso)
@@ -530,6 +828,7 @@ export const useStore = create<State>((set, get) => {
       if (i.kind === 'trip' && head !== 'Driver Bata / Allowance' && !i.evidence.length) throw new RuleError('FLT-010', 'Mandatory document missing: attach the bill or receipt')
       const dup = findDuplicate(db.expenses, { vehicleId: v.id, dateTime: i.dateTime, amount: i.amount, head, invoiceNo: i.invoiceNo, txnId: i.txnId })
       const limit = i.kind === 'trip' ? overLimit(settings, head, i.amount) : undefined
+      if (limit && !i.description?.trim()) throw new RuleError('TEX-004', `₹${i.amount} is over the ₹${limit} limit for "${head}". A reason is required, and the expense will go for approval.`)
       let out: Expense | undefined
       mutate((d, { user, id, audit }) => {
         const eid = id('EXP')
@@ -537,7 +836,7 @@ export const useStore = create<State>((set, get) => {
         out = {
           id: eid, expNo: eid.replace('EXP', 'EX'), kind: i.kind, head, vehicleId: v.id, tripId: t.id, driverId: t.driverId, dateTime: i.dateTime, amount: i.amount, mode: i.mode,
           litres: i.litres, rate: i.rate, odometer: i.odometer, station: i.station, plaza: i.plaza, txnId: i.txnId, invoiceNo: i.invoiceNo, fuelType: i.kind === 'fuel' ? v.fuelType : undefined,
-          description: i.description, evidence: i.evidence, status: 'submitted', erpStatus: 'not_sent', costCentre: `CC-${t.branch}01`, source: 'office', flags, duplicateOfId: dup.exact?.id,
+          description: i.description, evidence: i.evidence, status: 'submitted', erpStatus: 'not_sent', costCentre: `CC-${t.branch}01`, source: i.source ?? 'office', flags, duplicateOfId: dup.exact?.id,
           createdBy: user.name, eventTime: nowISO(), version: 1,
         }
         d.expenses.push(out)
