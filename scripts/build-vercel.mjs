@@ -17,10 +17,10 @@ const fn = `${out}/functions/api.func`
 mkdirSync(fn, { recursive: true })
 await build({
   entryPoints: ['server/vercel-entry.ts'], bundle: true, platform: 'node', target: 'node22', format: 'cjs',
-  outfile: `${fn}/index.js`, external: ['pg-native'], logLevel: 'info',
+  outfile: `${fn}/index.cjs`, external: ['pg-native'], logLevel: 'info',
   footer: { js: 'module.exports = module.exports.default || module.exports;' },
 })
-writeFileSync(`${fn}/.vc-config.json`, JSON.stringify({ runtime: 'nodejs22.x', handler: 'index.js', launcherType: 'Nodejs', maxDuration: 30 }, null, 2))
+writeFileSync(`${fn}/.vc-config.json`, JSON.stringify({ runtime: 'nodejs22.x', handler: 'index.cjs', launcherType: 'Nodejs', maxDuration: 30 }, null, 2))
 
 // 3. Routing and the daily keep-alive (Hobby allows cron at most once a day; precision is about +/- 1 hour).
 writeFileSync(`${out}/config.json`, JSON.stringify({
