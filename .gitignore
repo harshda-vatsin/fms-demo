@@ -10,3 +10,4 @@ playwright-report
 *.local
 credentials.local.txt
 .vercel
+.seed/

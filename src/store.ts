@@ -2,6 +2,7 @@
 // (BR-01..BR-14) and role permissions hold no matter which screen triggers the change.
 import { create } from 'zustand'
 import { addDays, addHours, fmtDateTime, nowISO, setDemoDate as setClockDate, today } from './lib/clock'
+import { api, HOSTED } from './lib/api'
 import { EXPENSE_HEADS, defaultSettings, seedDb } from './domain/seed'
 import { USERS, can, scopeDb, type Perm } from './domain/permissions'
 import {
@@ -45,7 +46,7 @@ interface State {
   // session / settings
   reset(): void
   setRole(role: Role): void
-  setDemoDate(iso: string | null): void
+  setDemoDate(iso: string | null, fromServer?: boolean): void
   updateSettings(patch: Partial<Settings>): void
   togglePhone(open?: boolean): void
   notify(kind: Toast['kind'], text: string): void
@@ -68,6 +69,8 @@ interface State {
   phone: { driverId: string | null; online: boolean; armedLoss: boolean; snapshot?: Trip[] }
   driverLogin(empNo: string, pin: string): void
   driverLogout(): void
+  /** Hosted build: the server has already checked the ID and PIN; this just opens the phone session for that driver. */
+  driverSignedIn(driverId: string): void
   setOnline(on: boolean): void
   driverStartTrip(tripId: string, openingKm: number): void
   driverDeliverStop(tripId: string, stopId: string, km: number, photo: string, noPhotoReason?: string): void
@@ -329,9 +332,11 @@ export const useStore = create<State>((set, get) => {
 
     reset() { set({ db: seedDb(today()), toasts: [], settings: { ...defaultSettings(), demoDate: get().settings.demoDate }, sim: { erpFail: false, apiFail: false }, phone: { ...get().phone, online: true, armedLoss: false, snapshot: undefined } }); get().notify('info', 'Demo data reset to the seeded state') },
     setRole(role) { set({ user: USERS.find(u => u.role === role)! }) },
-    setDemoDate(iso) {
+    setDemoDate(iso, fromServer) {
       setClockDate(iso)
       set({ settings: { ...get().settings, demoDate: iso }, db: seedDb(today()) })
+      // Hosted: the server holds the date override, so every client agrees. Keep it in step unless the change came from the server.
+      if (HOSTED && !fromServer) void api('PUT', '/api/demo/date', { date: iso }).catch(e => get().notify('error', `Demo date not saved on the server: ${e instanceof Error ? e.message : String(e)}`))
       get().notify('info', iso ? `Demo date set to ${iso}. All seeded dates re-based.` : 'Demo date cleared (using system date)')
     },
     updateSettings(patch) { need('settings.admin'); set({ settings: { ...get().settings, ...patch } }) },
@@ -1350,7 +1355,14 @@ export const useStore = create<State>((set, get) => {
       const { phone, db } = get()
       set({ phone: { ...phone, driverId: d.id, snapshot: phone.online ? undefined : structuredClone(db.trips.filter(t => t.driverId === d.id)) } })
     },
-    driverLogout() { set({ phone: { ...get().phone, driverId: null } }) },
+    driverLogout() {
+      if (HOSTED) void api('POST', '/api/auth/logout', { kind: 'driver' }).catch(() => undefined)
+      set({ phone: { ...get().phone, driverId: null } })
+    },
+    driverSignedIn(driverId) {
+      const { phone, db } = get()
+      set({ phone: { ...phone, driverId, snapshot: phone.online ? undefined : structuredClone(db.trips.filter(t => t.driverId === driverId)) } })
+    },
     setOnline(on) {
       const { phone: ph, db: cur } = get()
       set({ phone: { ...ph, online: on, snapshot: on ? undefined : structuredClone(cur.trips.filter(t => t.driverId === ph.driverId)) } })

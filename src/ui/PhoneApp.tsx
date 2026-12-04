@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useStore } from '../store'
 import { overlayTrip, phoneTripsFor } from '../domain/events'
+import { api, HOSTED, type SessionUser } from '../lib/api'
 import { closureIssues, currentVersion, docState, lastReading, nextStop, overLimit } from '../domain/rules'
 import { EXPENSE_HEADS } from '../domain/seed'
 import { fmtDate, fmtDateTime, today } from '../lib/clock'
@@ -22,16 +23,23 @@ export function PhoneApp() {
 function Login() {
   const drivers = useStore(s => s.db.drivers), login = useStore(s => s.driverLogin)
   const [emp, setEmp] = useState(''), [pin, setPin] = useState('')
+  const signIn = async () => {
+    if (!HOSTED) { run(() => login(emp, pin)); return }
+    try {
+      const r = await api<{ user: SessionUser }>('POST', '/api/auth/driver-login', { empNo: emp, pin })
+      useStore.getState().driverSignedIn(r.user.driverId!)
+    } catch (e) { useStore.getState().notify('error', e instanceof Error ? e.message : String(e)); setPin('') }
+  }
   return (
     <>
       <div className="bg-brand-700 text-white px-4 pt-7 pb-3"><div className="text-[11px] opacity-80">SFPL Driver</div><div className="font-semibold text-sm">Sign in</div></div>
       <div className="flex-1 overflow-y-auto p-3 space-y-2">
         <input className="input" placeholder="Employee / vendor ID" value={emp} onChange={e => setEmp(e.target.value)} data-testid="ph-emp" />
         <input className="input" placeholder="PIN" type="password" value={pin} onChange={e => setPin(e.target.value)} data-testid="ph-pin" />
-        <button className="btn-primary w-full" data-testid="ph-login" onClick={() => run(() => login(emp, pin))}>Sign in</button>
-        <div className="pt-2 text-[10px] uppercase font-semibold text-slate-400">Demo drivers (PIN 1234)</div>
+        <button className="btn-primary w-full" data-testid="ph-login" onClick={() => void signIn()}>Sign in</button>
+        <div className="pt-2 text-[10px] uppercase font-semibold text-slate-400">{HOSTED ? 'Driver IDs (the PIN comes from the presenter)' : 'Demo drivers (PIN 1234)'}</div>
         {QUICK.map(id => { const d = drivers.find(x => x.id === id)!; return (
-          <button key={id} className="btn-secondary w-full justify-between" data-testid={`ph-quick-${d.empNo}`} onClick={() => run(() => login(d.empNo, '1234'))}>
+          <button key={id} className="btn-secondary w-full justify-between" data-testid={`ph-quick-${d.empNo}`} onClick={() => (HOSTED ? setEmp(d.empNo) : run(() => login(d.empNo, '1234')))}>
             <span>{d.name}</span><span className="text-[10px] text-slate-500">{d.vendorId ? 'hired' : 'own'} · {d.empNo}</span>
           </button>) })}
       </div>

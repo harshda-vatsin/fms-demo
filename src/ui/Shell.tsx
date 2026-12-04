@@ -4,6 +4,7 @@ import { ROLE_LABEL, USERS, visibleNav } from '../domain/permissions'
 import { fmtDate, today } from '../lib/clock'
 import { Badge, Toasts } from './components/ui'
 import { PhoneFrame } from './PhoneFrame'
+import { HostedBar } from './hosted'
 import { go } from './router'
 import type { Role } from '../domain/types'
 
@@ -33,6 +34,7 @@ export function Shell({ route, children }: { route: string; children: ReactNode 
             </select>
           </label>
           <span className="hidden lg:block text-white/80 text-xs" data-testid="user-name">{user.name}</span>
+          <HostedBar />
           {!phoneOpen && <button className="btn bg-white/10 border-white/25 text-white hover:bg-white/20 btn-sm hidden xl:inline-flex" onClick={() => togglePhone(true)}>Show driver app</button>}
           <button className="btn bg-white/10 border-white/25 text-white hover:bg-white/20 btn-sm" data-testid="reset-btn" onClick={() => reset()}>Reset demo data</button>
         </div>

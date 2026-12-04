@@ -1,3 +1,5 @@
+import { HOSTED } from '../../lib/api'
+import { ServerAuditPanel } from '../hosted'
 import { useState } from 'react'
 import { act, useScopedDb, useStore } from '../../store'
 import { can } from '../../domain/permissions'
@@ -100,6 +102,7 @@ export function AuditPage() {
   return (
     <div>
       <PageHeader title="Audit Log" subtitle="Who changed what, when and why. Entries are append-only." reqs="NFR-06 · SEC-001 · BR-13" />
+      {HOSTED && <ServerAuditPanel />}
       <Card><DataTable testid="audit-table" rows={db.audit} pageSize={15} empty="No audit entries yet" searchText={a => `${a.entity} ${a.entityLabel} ${a.user} ${a.action} ${a.field}`}
         cols={[
           { key: 'ts', header: 'Time', render: a => fmtDateTime(a.ts) }, { key: 'u', header: 'User', render: a => <span>{a.user} <span className="text-[11px] text-slate-400">{a.role}</span></span> },

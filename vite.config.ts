@@ -6,5 +6,6 @@ export default defineConfig({
   base: './',
   plugins: [react(), viteSingleFile()],
   build: { target: 'es2020', assetsInlineLimit: 100000000, cssCodeSplit: false },
+  server: { proxy: { '/api': 'http://localhost:8787' } },
   test: { include: ['tests/**/*.test.ts'], environment: 'node' },
 })
