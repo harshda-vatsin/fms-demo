@@ -2,12 +2,28 @@
 
 Use this with `DEMO-RUN-SHEET.md`. The run sheet says *what to click*. This guide says *what to say*, *what to expect* and *what to avoid*.
 
+## 0. Two ways to run it
+
+**A. Hosted mode, run locally** (branch `hosted-backend`). A real API with a Postgres database behind a sign-in. Deploy steps will be added here once the app is deployed.
+
+> **Status right now (end of Phase 1):** sign-in, roles, the audit log of sign-ins and the demo date are on the server. The trip, expense, fleet and other module data is **still held in the browser tab** until the data-migration phase is finished and passes its gate. Do not tell a client that module data is stored in the database yet.
+
+1. In `sfpl-tms-demo`, start the API: `npm run dev:api`. It uses an in-process Postgres seeded with throwaway accounts, so nothing external is needed. It prints the accounts when it starts. Its data is lost when you stop it.
+2. In a second terminal, start the web app in hosted mode: `VITE_HOSTED=1 npx vite --port 5174` (on Windows PowerShell: `$env:VITE_HOSTED='1'; npx vite --port 5174`).
+3. Open `http://localhost:5174`. Sign in as an office user (password `dev-password` by default):
+   `rakesh.meena` (dispatcher), `anita.sharma` (approver), `vikram.joshi` (accounts), `suresh.patil` (workshop), `neha.kulkarni` (admin), `dinesh.rathore` (vendor).
+4. Driver app (the phone on the right): sign in with a driver ID and PIN `1234` (default). **Mangilal Rathore is `VND-D12`** (a hired driver). Own drivers use IDs like `EMP-4101`.
+5. The role switcher still works as a demo aid. The signed-in bar shows who is really signed in.
+6. Five wrong passwords or PINs lock an account for 15 minutes. An admin can clear every lockout with the demo reset (`POST /api/demo/reset`), which also clears the server audit log.
+
+**B. Offline fallback (the `master` branch, or any build without `VITE_HOSTED`).** One HTML file, no server, no sign-in. Everything below that says "one tab", "reload resets" or "nothing is stored" applies to this mode only. Build it with `npm run build` and open `dist/index.html`. Driver `VND-D12` and PIN `1234` work here too.
+
 ## 1. The 2-minute opening (say this before touching anything)
 
 - "This is a working demo of the Transport & Fleet Management system, built against your 20 evaluation scenarios and 127 requirements."
 - "The business rules are real: allocation checks, approvals, audit, offline sync, duplicate prevention. The outside systems are simulated: ERP, GPS, FASTag, fuel card, OCR and notifications. Each scenario is tagged *Real logic* or *Simulated* so you can see exactly which."
 - "The driver app on the right is a phone simulation in the browser, not a native app."
-- "Everything you see is demo data. Nothing is stored, and a reload resets it."
+- "Everything you see is demo data." Then, **offline mode only:** "Nothing is stored, and a reload resets it." In hosted mode, say only what is true at that moment (see the status note in section 0).
 
 Why say this first: it is honest, it stops the "is this connected to our ERP?" question mid-demo, and it makes the rest more credible.
 
@@ -27,12 +43,12 @@ Say the step name out loud when you switch screens ("now we're at settlement"). 
 
 ## 3. Setup checklist (10 minutes before)
 
-- [ ] Open `dist/index.html` in **one browser tab**. Do not open a second tab for the driver app. The office and the phone share data only within one tab.
+- [ ] **Offline mode:** open `dist/index.html` in **one browser tab**. Do not open a second tab for the driver app. The office and the phone share data only within one tab. (Hosted mode: follow section 0 instead.)
 - [ ] Amber bar says *Demo data - simulated systems*. Press **Reset demo data**.
 - [ ] Browser at 1366x768 or larger, zoom 100%, notifications off, bookmarks bar hidden.
 - [ ] Phone pill shows **Online**.
 - [ ] Do a dry run of rows 1, 4 and 5 of the run sheet, then **Reset demo data** again.
-- [ ] Know the logins: driver `EMP-4112` (Mangilal Rathore), PIN `1234`.
+- [ ] Know the logins: driver `VND-D12` (Mangilal Rathore, a hired driver), PIN `1234` (offline mode and the local hosted defaults). In hosted mode you also need an office username and password (section 0).
 - [ ] Do **not** reload mid-demo. It wipes everything, including Pass / Fail marks. Export the matrix at the end.
 - [ ] Have a backup: screen recording of a full run, or the exported matrix.
 
@@ -62,8 +78,8 @@ Say the step name out loud when you switch screens ("now we're at settlement"). 
 - **"Is this connected to our ERP?"** No. The ERP is simulated. The integration design (DC in, expense and settlement documents out, idempotency keys, retry) is what the demo shows. A real connection needs your ERP's interface details.
 - **"Is this a real mobile app?"** No. It is a phone-sized web simulation. Offline behaviour and sync rules are demonstrated; a native build is a separate step.
 - **"Is the AI a real model?"** DEMO-17 uses explainable rules. DEMO-18 OCR returns sample results. The governance screen shows how switches, review and logging would work.
-- **"Where is the data stored?"** Nowhere. It's in browser memory and a reload resets it.
-- **"Is login secure?"** The demo uses a role switcher and a PIN. OTP, device binding and session control are not built.
+- **"Where is the data stored?"** *Offline mode:* nowhere; it's in browser memory and a reload resets it. *Hosted mode:* sign-in accounts, sessions' source of truth and the sign-in audit log are in a Postgres database; the trip and fleet data moves there in the data-migration phase. Say which phase you are on.
+- **"Is login secure?"** *Offline mode:* a role switcher and a PIN only. *Hosted mode:* real accounts with hashed passwords and PINs, signed sessions in secure cookies, lockout after repeated failures, and an audit trail of every sign-in. OTP and device binding are still not built.
 - **"What isn't covered?"** Open Requirement Coverage: 63 demonstrated, 45 partial, 11 mock-only and 8 not in the demo, out of 127. Say the numbers plainly. Being upfront about partials is stronger than being caught on them.
 - **"What would it cost or take?"** Not in the demo. The export leaves the cost, effort and delivery columns blank for your team to fill in.
 
@@ -71,7 +87,7 @@ If you don't know, say "I'll confirm and come back in writing". Don't improvise 
 
 ## 6. Known limits and traps to avoid
 
-- **One tab only.** There is no storage. A second tab or a reload starts from seed data and loses your allocations. If you allocate a driver and then the phone doesn't show the trip, this is the likely cause.
+- **One tab only (offline mode, and hosted mode until the data-migration phase is done).** Module data is held in the tab. A second tab or a reload starts from seed data and loses your allocations. If you allocate a driver and then the phone doesn't show the trip, this is the likely cause. Also check the phone is not set to **Go offline**: an offline phone shows the last-synced trips until it reconnects.
 - **Seed trips** assigned to drivers have no allocation notification or audit entry, because they were created directly. Show allocation on a fresh trip you create live, so the notification and audit trail appear.
 - **Extra KM is office-raised.** If the client asks "how does the driver request it?", answer: "the driver reports the odometer; the dispatcher raises the extension." That is a deliberate choice, and a driver-side request is a small addition if wanted.
 - **Don't click "Go offline" and forget it.** The phone then shows a stale trip list until you go online.

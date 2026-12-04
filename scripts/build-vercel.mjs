@@ -2,7 +2,7 @@
 // Run by Vercel (see vercel.json) and locally with `npm run build:vercel`.
 import { build } from 'esbuild'
 import { execSync } from 'node:child_process'
-import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 
 const out = '.vercel/output'
 rmSync(out, { recursive: true, force: true })
@@ -28,4 +28,17 @@ writeFileSync(`${out}/config.json`, JSON.stringify({
   routes: [{ src: '/api/(.*)', dest: '/api?__p=$1' }, { handle: 'filesystem' }],
   crons: [{ path: '/api/health', schedule: '0 3 * * *' }],
 }, null, 2))
+
+// 4. Hosting-limit checks. Fail the build rather than discover a limit in production (Vercel Hobby, from the official docs).
+import { readdirSync, statSync } from 'node:fs'
+const HOBBY = { maxFunctions: 12, maxDurationSeconds: 300, maxBundleBytes: 250 * 1024 * 1024 }
+const funcs = readdirSync(`${out}/functions`, { recursive: true }).filter(f => String(f).endsWith('.func'))
+const duration = JSON.parse(readFileSync(`${fn}/.vc-config.json`, 'utf8')).maxDuration
+const bundleBytes = statSync(`${fn}/index.cjs`).size
+const problems = []
+if (funcs.length > HOBBY.maxFunctions) problems.push(`${funcs.length} functions (Hobby allows ${HOBBY.maxFunctions} per deployment)`)
+if (duration > HOBBY.maxDurationSeconds) problems.push(`maxDuration ${duration}s (Hobby allows ${HOBBY.maxDurationSeconds}s)`)
+if (bundleBytes > HOBBY.maxBundleBytes) problems.push(`API bundle ${bundleBytes} bytes (limit ${HOBBY.maxBundleBytes})`)
+if (problems.length) { console.error('Hobby limit check FAILED:\n - ' + problems.join('\n - ')); process.exit(1) }
+console.log(`Hobby limit check passed: ${funcs.length}/${HOBBY.maxFunctions} functions, maxDuration ${duration}s/${HOBBY.maxDurationSeconds}s, bundle ${(bundleBytes / 1048576).toFixed(1)} MB`)
 console.log('Vercel output written to', out)

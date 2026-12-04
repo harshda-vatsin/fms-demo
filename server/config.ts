@@ -8,6 +8,11 @@ export interface Config {
   maxFailures: number
   lockMinutes: number
   bcryptCost: number
+  /** Vercel Hobby rejects request bodies over 4.5 MB and responses over 4.5 MB (non-streamed); stay safely below both. */
+  maxBodyBytes: number
+  maxResponseBytes: number
+  /** Answer 504 ourselves before the platform's own function timeout (the build sets maxDuration to 30 s). */
+  requestTimeoutMs: number
 }
 
 export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
@@ -22,5 +27,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     maxFailures: num(env.MAX_FAILED_LOGINS, 5),
     lockMinutes: num(env.LOCK_MINUTES, 15),
     bcryptCost: num(env.BCRYPT_COST, 10),
+    maxBodyBytes: Math.round(num(env.BODY_LIMIT_MB, 4) * 1024 * 1024),
+    maxResponseBytes: num(env.MAX_RESPONSE_BYTES, 4_000_000),
+    requestTimeoutMs: num(env.REQUEST_TIMEOUT_MS, 25_000),
   }
 }

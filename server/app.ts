@@ -28,11 +28,36 @@ const validDate = (s: unknown): s is string => {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s
 }
 
+/**
+ * Guards for the hosting limits (Vercel Hobby): a response that would exceed the cap is replaced by a clear error (so it is
+ * caught in testing, not by a confusing platform failure), and a request that runs too long gets a 504 before the platform's timeout.
+ */
+export function limitGuards(cfg: Pick<Config, 'maxResponseBytes' | 'requestTimeoutMs'>): RequestHandler {
+  return (req, res, next) => {
+    const timer = setTimeout(() => {
+      if (!res.headersSent) res.status(504).json({ error: { code: 'TIMEOUT', message: `The request took longer than ${Math.round(cfg.requestTimeoutMs / 1000)} s` } })
+    }, cfg.requestTimeoutMs)
+    res.on('close', () => clearTimeout(timer))
+    const send = res.json.bind(res)
+    res.json = (body: unknown) => {
+      const text = JSON.stringify(body)
+      if (Buffer.byteLength(text) > cfg.maxResponseBytes) {
+        console.error(`response too large on ${req.method} ${req.path}: ${Buffer.byteLength(text)} bytes`)
+        res.status(500)
+        return send({ error: { code: 'RESPONSE_TOO_LARGE', message: 'The response is larger than the hosting limit allows. Narrow the request or page the data.' } })
+      }
+      return send(body)
+    }
+    next()
+  }
+}
+
 export function createApp(db: Db, cfg: Config) {
   const app = express()
   app.disable('x-powered-by')
   app.set('trust proxy', 1)
-  app.use(express.json({ limit: '100kb' }))
+  app.use(limitGuards(cfg))
+  app.use(express.json({ limit: cfg.maxBodyBytes }))
 
   app.use((req, res, next) => {
     res.setHeader('Cache-Control', 'no-store')
@@ -130,6 +155,7 @@ export function createApp(db: Db, cfg: Config) {
   app.use('/api', (_req, _res, next) => next(new ApiError(404, 'NOT_FOUND', 'Not found')))
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     if (err instanceof ApiError) return res.status(err.status).json({ error: { code: err.code, message: err.message } })
+    if (err && typeof err === 'object' && (err as { type?: string }).type === 'entity.too.large') return res.status(413).json({ error: { code: 'PAYLOAD_TOO_LARGE', message: `The request body is larger than ${Math.round(cfg.maxBodyBytes / 1024 / 1024)} MB` } })
     if (err && typeof err === 'object' && (err as { type?: string }).type === 'entity.parse.failed') return res.status(400).json({ error: { code: 'BAD_REQUEST', message: 'Invalid JSON body' } })
     console.error('unhandled', err)
     res.status(500).json({ error: { code: 'INTERNAL', message: 'Something went wrong' } })
