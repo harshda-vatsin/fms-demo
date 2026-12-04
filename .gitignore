@@ -2,3 +2,11 @@ node_modules
 dist
 test-results
 playwright-report
+
+# secrets and local-only files (never commit)
+.env
+.env.*
+!.env.example
+*.local
+credentials.local.txt
+.vercel
