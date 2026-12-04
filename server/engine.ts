@@ -3,7 +3,7 @@
 // outcome locally for a snappy screen, but only what passes here is saved, whatever a tampered client sends.
 import { ADMIN_ONLY, DEMO_ONLY, DRIVER_ACTIONS, LOCAL_ONLY } from '../src/domain/actions'
 import { RuleError } from '../src/domain/rules'
-import { USERS, can, scopeDb, type Perm } from '../src/domain/permissions'
+import { READ_PERMS, USERS, can, canRead, scopeDb, type Perm } from '../src/domain/permissions'
 import { setDemoDate as setClock } from '../src/lib/clock'
 import { useStore } from '../src/store'
 import type { Db as AppDb, OfflineEvent, Role, User } from '../src/domain/types'
@@ -74,12 +74,12 @@ const AUDIT_VIEW: Record<string, Perm> = {
 export function viewFor(s: PublicUser, user: User, db: AppDb): AppDb {
   const v = s.kind === 'driver' ? scopeForDriver(db, s.driverId ?? '') : scopeDb(db, user)
   const all = can(user.role, 'audit.view')
-  const api = can(user.role, 'api.console')
-  return {
+  const out = {
     ...v, audit: v.audit.filter(a => all || can(user.role, AUDIT_VIEW[a.entity] ?? 'audit.view')), drivers: v.drivers.map(d => ({ ...d, pin: '' })),
-    // API client tokens are credentials: only for those who run the API console. Webhooks and the call log are visible to those who watch integrations.
-    apiClients: api ? v.apiClients : [], webhooks: api || can(user.role, 'integration.view') ? v.webhooks : [], apiCalls: api || can(user.role, 'integration.view') ? v.apiCalls : [],
-  }
+  } as AppDb
+  // a role receives only the modules it may view; API client tokens are credentials, so only the API console role gets them
+  if (s.kind !== 'driver') for (const k of Object.keys(READ_PERMS) as (keyof typeof READ_PERMS)[]) if (k !== 'audit' && !canRead(user.role, k)) (out as unknown as Record<string, unknown[]>)[k] = []
+  return out
 }
 
 const lock = (q: Db) => q.query('select pg_advisory_xact_lock($1)', [LOCK_KEY])

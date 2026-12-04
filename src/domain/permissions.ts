@@ -59,6 +59,28 @@ export const PERMS: Record<Role, Perm[]> = {
 
 export const can = (role: Role, perm: Perm) => PERMS[role].includes(perm)
 
+/**
+ * Who may READ each collection: a role gets a collection when it holds ANY of the listed permissions ('all' = every signed-in office role,
+ * for reference data the screens cannot work without). The server applies this to everything it sends, so a role never receives modules it
+ * may not view, whatever the screen shows. Audit history is filtered per record in the server, not here.
+ */
+export const READ_PERMS: Record<Exclude<keyof Db, 'counters'>, Perm[] | 'all'> = {
+  branches: 'all', locations: 'all',
+  vendors: ['fleet.view', 'trip.view', 'maint.view'], vehicles: ['fleet.view', 'trip.view', 'maint.view'], vehicleDay: ['fleet.view', 'trip.view', 'attendance.view'],
+  drivers: ['fleet.view', 'trip.view', 'attendance.view', 'maint.view'], docs: ['fleet.view', 'maint.view'], attendance: ['attendance.view'],
+  trips: ['trip.view'], erpDcs: ['trip.view'], offlineEvents: ['trip.view', 'attendance.view'], notifications: ['trip.view'],
+  expenses: ['expense.view'], feed: ['expense.view'], advances: ['expense.view'],
+  approvals: ['approval.view'],
+  pmSchedules: ['maint.view'], maintenance: ['maint.view'], accidents: ['maint.view'], tyres: ['maint.view'], jobCards: ['maint.view'],
+  items: ['inventory.view'], stock: ['inventory.view'],
+  integrationEvents: ['integration.view', 'api.console', 'expense.view'], integrationHealth: ['integration.view', 'api.console'],
+  apiCalls: ['integration.view', 'api.console'], webhooks: ['integration.view', 'api.console'], apiClients: ['api.console'],
+  aiFlags: ['ai.use'], ocrDocs: ['ai.use'],
+  audit: ['audit.view'],   // listed for completeness: the server filters audit entries one by one
+}
+/** True when the role may read the collection. */
+export const canRead = (role: Role, key: keyof typeof READ_PERMS) => { const r = READ_PERMS[key]; return r === 'all' || r.some(p => can(role, p)) }
+
 export interface NavItem { id: string; label: string; route: string; any: Perm[]; group: 'Operate' | 'Fleet & Workshop' | 'Control' | 'Platform' | 'Demo' }
 
 export const NAV: NavItem[] = [
