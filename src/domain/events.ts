@@ -159,3 +159,8 @@ export function overlayTrip(db: Db, driverId: string, tripId: string, deviceSnap
   }
   return t
 }
+
+/** Trips the phone shows for a driver: live server state while online, the last-synced snapshot while offline. */
+export function phoneTripsFor(db: Db, phone: { online: boolean; snapshot?: Trip[] }, driverId: string): Trip[] {
+  return (phone.online ? db.trips : (phone.snapshot ?? db.trips)).filter(t => t.driverId === driverId && t.status !== 'cancelled')
+}

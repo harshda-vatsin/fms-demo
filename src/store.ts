@@ -6,7 +6,7 @@ import { EXPENSE_HEADS, defaultSettings, seedDb } from './domain/seed'
 import { USERS, can, scopeDb, type Perm } from './domain/permissions'
 import {
   RuleError, applySync, assertCanChangeSequence, assertNoHardDelete, checkAllocation, closureIssues, findDuplicate, hardBlocks, isTyreNoTaken, kmStatus,
-  lastReading, matchFeedToTrip, nextStop, overLimit, overridable, planAmendment, stockOf, stopSig, validateRevision, validateTyreFit, type AllocationResult,
+  lastReading, matchFeedToTrip, nextStop, overLimit, overridable, parseStopKey, planAmendment, stockOf, stopSig, validateRevision, validateTyreFit, type AllocationResult,
 } from './domain/rules'
 import { applyEventToDb, conflictOf, overlayTrip } from './domain/events'
 import { authorise, findEndpoint } from './domain/api'
@@ -144,6 +144,12 @@ interface State {
 }
 
 const NUMERIC_FIELDS = new Set(['openingKm', 'closingKm', 'loadT', 'plannedKm'])
+/** Applies one amendment change to a trip: a trip-header field, or a stop-level delivery detail (`stop:<id>:<field>`). */
+function applyChange(trip: Trip, field: string, raw: string | number) {
+  const sk = parseStopKey(field)
+  if (sk) { const st = trip.stops.find(x => x.id === sk.stopId); if (st) (st as unknown as Record<string, unknown>)[sk.field] = sk.field === 'km' ? Number(raw) : raw; return }
+  (trip as unknown as Record<string, unknown>)[field] = NUMERIC_FIELDS.has(field) ? Number(raw) : raw
+}
 let toastSeq = 1
 
 export const useStore = create<State>((set, get) => {
@@ -401,12 +407,25 @@ export const useStore = create<State>((set, get) => {
         if (v == null || v === '') return '-'
         if (f === 'vehicleId') return db.vehicles.find(x => x.id === v)?.regNo ?? String(v)
         if (f === 'driverId') return db.drivers.find(x => x.id === v)?.name ?? String(v)
-        if (f === 'plannedStart' || f === 'plannedEnd') return fmtDateTime(String(v))
+        if (f === 'plannedStart' || f === 'plannedEnd' || f.endsWith(':deliveredAt')) return fmtDateTime(String(v))
         return String(v)
       }
       const plan = planAmendment(trip, patch, display)
       if (plan.mode === 'reversal_required') throw new RuleError('BR-05', 'This trip sheet is POSTED to ERP. Use a controlled reversal, not a direct edit.')
       if (!plan.changes.length) throw new RuleError('TRP-014', 'Nothing changed')
+      for (const c of plan.changes) {
+        const sk = parseStopKey(c.field)
+        if (sk?.field === 'km') {
+          // stop.km is the distance from trip start: it must stay in delivery order and within the trip total
+          const v = Number(c.raw), i = trip.stops.findIndex(x => x.id === sk.stopId)
+          const prev = trip.stops.slice(0, i).reverse().find(x => x.km != null)?.km ?? 0
+          const next = trip.stops.slice(i + 1).find(x => x.km != null)?.km
+          const total = trip.openingKm != null && trip.closingKm != null ? trip.closingKm - trip.openingKm : undefined
+          if (!Number.isFinite(v) || v < prev) throw new RuleError('TRP-016', `Delivery KM ${c.raw} cannot be below the previous stop (${prev} km from start)`)
+          if ((next != null && v > next) || (total != null && v > total)) throw new RuleError('TRP-016', `Delivery KM ${c.raw} cannot exceed the next stop or the trip total (${next ?? total} km from start)`)
+        }
+        if (sk?.field === 'deliveredAt' && Number.isNaN(Date.parse(String(c.raw)))) throw new RuleError('TRP-014', 'Delivered-at must be a valid date and time')
+      }
       mutate((d, { user, id, audit }) => {
         const t = d.trips.find(x => x.id === tripId)!
         const amId = id('AMD')
@@ -422,7 +441,7 @@ export const useStore = create<State>((set, get) => {
         t.amendments.push({ id: amId, at: nowISO(), by: user.name, reason: reason.trim(), approvalId, status: plan.mode === 'direct' ? 'applied' : 'pending', changes: plan.changes })
         for (const c of plan.changes) {
           audit({ entity: 'Trip', entityId: t.id, entityLabel: t.tripNo, action: plan.mode === 'direct' ? 'edited' : 'edit_submitted_for_approval', field: c.label, oldValue: c.oldValue, newValue: c.newValue, reason: reason.trim() })
-          if (plan.mode === 'direct') (t as unknown as Record<string, unknown>)[c.field] = NUMERIC_FIELDS.has(c.field) ? Number(c.raw) : c.raw
+          if (plan.mode === 'direct') applyChange(t, c.field, c.raw)
         }
         t.version += 1
       })
@@ -457,7 +476,7 @@ export const useStore = create<State>((set, get) => {
           if (am) {
             am.status = action === 'approved' ? 'approved' : 'rejected'
             if (action === 'approved') for (const c of am.changes) {
-              (trip as unknown as Record<string, unknown>)[c.field] = NUMERIC_FIELDS.has(c.field) ? Number(c.raw) : c.raw
+              applyChange(trip, c.field, c.raw!)
               audit({ entity: 'Trip', entityId: trip.id, entityLabel: trip.tripNo, action: 'edit_applied_after_approval', field: c.label, oldValue: c.oldValue, newValue: c.newValue, reason: a.reason })
             }
           }

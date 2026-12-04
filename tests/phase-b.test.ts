@@ -293,6 +293,25 @@ describe('DEMO-06: submitted trip sheet edit; reversal for posted (BR-05)', () =
   })
 })
 
+describe('TRP-014: stop-level delivery detail edits', () => {
+  it('corrects a delivered stop with before/after audit; approval-routed once submitted', () => {
+    const id = ownTripOnPhone(); const km = startAndDeliver(id, 3); S().driverCloseTrip(id, km + 20)
+    const stop = trip(id).stops[1], oldKm = stop.km!
+    expect(() => S().amendTrip(id, { [`stop:${stop.id}:km`]: oldKm + 5 }, '')).toThrow(/reason/)
+    expect(() => S().amendTrip(id, { [`stop:${stop.id}:km`]: 1 }, 'bad reading')).toThrow(/cannot be below the previous stop/)
+    S().amendTrip(id, { [`stop:${stop.id}:km`]: oldKm + 5, [`stop:${stop.id}:podNo`]: 'POD-CORR-1' }, 'Odometer photo shows a later reading')
+    expect(trip(id).stops[1]).toMatchObject({ km: oldKm + 5, podNo: 'POD-CORR-1' })
+    const a = S().db.audit.find(x => x.entityId === id && x.action === 'edited' && /Delivery KM/.test(x.field ?? ''))!
+    expect(a).toMatchObject({ oldValue: String(oldKm), newValue: String(oldKm + 5), reason: 'Odometer photo shows a later reading' })
+    S().submitSheet(id)
+    expect(S().amendTrip(id, { [`stop:${stop.id}:km`]: oldKm + 6 }, 'Second fix').mode).toBe('approval')
+    expect(trip(id).stops[1].km).toBe(oldKm + 5)
+    const am = trip(id).amendments.at(-1)!
+    S().setRole('approver'); S().decideApproval(am.approvalId!, 'approved', '')
+    expect(trip(id).stops[1].km).toBe(oldKm + 6)
+  })
+})
+
 describe('DEMO-07: KM extension and R-08 variance', () => {
   it('request, reason, approval; actual-vs-approved variance changes accordingly', () => {
     const t = S().db.trips.find(x => x.status === 'closed' && kmStatus(x, false).state === 'overrun')!

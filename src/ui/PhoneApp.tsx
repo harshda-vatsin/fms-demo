@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useStore } from '../store'
-import { overlayTrip } from '../domain/events'
+import { overlayTrip, phoneTripsFor } from '../domain/events'
 import { closureIssues, currentVersion, docState, lastReading, nextStop, overLimit } from '../domain/rules'
 import { EXPENSE_HEADS } from '../domain/seed'
 import { fmtDate, fmtDateTime, today } from '../lib/clock'
@@ -83,7 +83,7 @@ function TripsTab({ driverId, open }: { driverId: string; open: (id: string) => 
   const queued = db.offlineEvents.some(e => e.driverId === driverId && e.kind === 'attendance' && e.status !== 'synced' && !e.resolution)
   const site = db.branches.find(b => b.code === db.drivers.find(d => d.id === driverId)!.branch)!
   const phone = useStore(s => s.phone)
-  const mine = (phone.online ? db.trips : (phone.snapshot ?? db.trips)).filter(t => t.driverId === driverId && t.status !== 'cancelled')
+  const mine = phoneTripsFor(db, phone, driverId)
   const live = mine.filter(t => t.status !== 'closed').sort((a, b) => a.plannedStart.localeCompare(b.plannedStart))
   const recent = mine.filter(t => t.status === 'closed').sort((a, b) => b.plannedStart.localeCompare(a.plannedStart)).slice(0, 2)
   return (
@@ -96,6 +96,7 @@ function TripsTab({ driverId, open }: { driverId: string; open: (id: string) => 
               <button className="btn-primary w-full" data-testid="ph-attend-ok" onClick={() => run(() => mark(site.lat + 0.0006, site.lng))}>Check in at plant</button>
               <button className="btn-secondary w-full" data-testid="ph-attend-out" onClick={() => run(() => mark(site.lat + 0.013, site.lng))}>Check in from 1.4 km away</button></div>}
       </div>
+      {!phone.online && <div className="rounded-lg bg-amber-50 border border-amber-200 text-amber-800 p-2" data-testid="ph-offline-note">Offline: showing trips as of the last sync. New or changed allocations appear when you reconnect.</div>}
       <div className="text-[10px] uppercase font-semibold text-slate-400 pt-1">My trips</div>
       {[...live, ...recent].map(t => (
         <button key={t.id} className="w-full text-left rounded-lg border border-slate-200 p-2 hover:bg-slate-50" data-testid={`ph-trip-${t.tripNo}`} onClick={() => open(t.id)}>

@@ -26,7 +26,7 @@ export function TripDetail({ id }: { id: string }) {
   const [vehicleId, setVehicleId] = useState(''), [driverId, setDriverId] = useState(''), [excReason, setExcReason] = useState('')
   const [order, setOrder] = useState<string[] | null>(null), [seqReason, setSeqReason] = useState('')
   const [kmExtra, setKmExtra] = useState(''), [kmReason, setKmReason] = useState(''), [kmSupport, setKmSupport] = useState('')
-  const [eClose, setEClose] = useState(''), [eOpen, setEOpen] = useState(''), [eLoad, setELoad] = useState(''), [eDest, setEDest] = useState(''), [eReason, setEReason] = useState('')
+  const [eClose, setEClose] = useState(''), [eOpen, setEOpen] = useState(''), [eLoad, setELoad] = useState(''), [eDest, setEDest] = useState(''), [eReason, setEReason] = useState(''), [eStop, setEStop] = useState(''), [eStopKm, setEStopKm] = useState(''), [eStopAt, setEStopAt] = useState(''), [eStopPod, setEStopPod] = useState('')
   const [revReason, setRevReason] = useState(''), [closeExc, setCloseExc] = useState('')
 
   if (!trip) return <div className="card p-8 text-center" data-testid="trip-missing">Trip not found in your scope. <button className="text-brand-600 underline" onClick={() => go('/trips')}>Back to trips</button></div>
@@ -61,8 +61,14 @@ export function TripDetail({ id }: { id: string }) {
     const num = (v: string, cur?: number) => (v.trim() !== '' && Number(v) !== cur ? Number(v) : undefined)
     patch.closingKm = num(eClose, trip.closingKm); patch.openingKm = num(eOpen, trip.openingKm); patch.loadT = num(eLoad, trip.loadT)
     if (eDest.trim() && eDest.trim() !== trip.destinationSummary) patch.destinationSummary = eDest.trim()
+    const st = trip.stops.find(x => x.id === eStop)
+    if (st) {
+      const n = num(eStopKm, st.km); if (n !== undefined) patch[`stop:${st.id}:km`] = n
+      if (eStopAt && eStopAt !== (st.deliveredAt ?? '').slice(0, 16)) patch[`stop:${st.id}:deliveredAt`] = new Date(eStopAt).toISOString()
+      if (eStopPod.trim() && eStopPod.trim() !== st.podNo) patch[`stop:${st.id}:podNo`] = eStopPod.trim()
+    }
     const r = act(() => S.amendTrip(trip.id, patch, eReason))
-    if (r) { setEClose(''); setEOpen(''); setELoad(''); setEDest(''); setEReason('') }
+    if (r) { setEClose(''); setEOpen(''); setELoad(''); setEDest(''); setEReason(''); setEStop(''); setEStopKm(''); setEStopAt(''); setEStopPod('') }
   }
 
   return (
@@ -150,6 +156,16 @@ export function TripDetail({ id }: { id: string }) {
                 <div><label className="label">Load (t)</label><input className="input" placeholder={String(trip.loadT)} value={eLoad} onChange={e => setELoad(e.target.value)} data-testid="edit-loadT" /></div>
               </div>
               <input className="input" placeholder={`Route: ${trip.destinationSummary}`} value={eDest} onChange={e => setEDest(e.target.value)} data-testid="edit-dest" />
+              {trip.stops.some(x => x.status === 'delivered') && (
+                <div className="border border-slate-200 rounded p-2 space-y-2" data-testid="edit-stop-form">
+                  <label className="label">Correct a delivery detail (stop level)</label>
+                  <select className="input" value={eStop} onChange={e => setEStop(e.target.value)} data-testid="edit-stop-select"><option value="">Select a delivered stop…</option>{trip.stops.filter(x => x.status === 'delivered').map(x => <option key={x.id} value={x.id}>{x.seq}. {x.city} · {x.customer}</option>)}</select>
+                  {eStop && <div className="grid grid-cols-3 gap-2">
+                    <input className="input" placeholder={`KM: ${trip.stops.find(x => x.id === eStop)?.km ?? ''}`} value={eStopKm} onChange={e => setEStopKm(e.target.value)} data-testid="edit-stop-km" />
+                    <input className="input" type="datetime-local" value={eStopAt} onChange={e => setEStopAt(e.target.value)} data-testid="edit-stop-at" />
+                    <input className="input" placeholder={`POD: ${trip.stops.find(x => x.id === eStop)?.podNo ?? ''}`} value={eStopPod} onChange={e => setEStopPod(e.target.value)} data-testid="edit-stop-pod" />
+                  </div>}
+                </div>)}
               <input className="input" placeholder="Reason for the change (mandatory)" value={eReason} onChange={e => setEReason(e.target.value)} data-testid="edit-reason" />
               <button className="btn-primary" data-testid="edit-submit" onClick={submitEdit}>Save edit</button>
             </div>)}

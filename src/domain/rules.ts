@@ -133,11 +133,24 @@ export const AMEND_FIELDS: Record<string, string> = {
   openingKm: 'Opening KM', closingKm: 'Closing KM', plannedStart: 'Planned start', plannedEnd: 'Planned end',
   vehicleId: 'Vehicle', driverId: 'Driver', destinationSummary: 'Route / destination', loadT: 'Load (t)', plannedKm: 'Planned KM',
 }
+/** Stop-level delivery details an office user may correct. Patch key format: `stop:<stopId>:<field>`. */
+export const STOP_AMEND_FIELDS: Record<string, string> = { km: 'Delivery KM (from start)', deliveredAt: 'Delivered at', podNo: 'POD no.', proofNote: 'Proof note' }
+export const parseStopKey = (k: string) => { const m = /^stop:([^:]+):(km|deliveredAt|podNo|proofNote)$/.exec(k); return m ? { stopId: m[1], field: m[2] } : null }
 export type AmendMode = 'direct' | 'approval' | 'reversal_required'
 export function planAmendment(trip: Trip, patch: Record<string, string | number | undefined>, display: (field: string, v: unknown) => string) {
   const changes: { field: string; label: string; oldValue: string; newValue: string; raw: string | number }[] = []
   for (const [field, nv] of Object.entries(patch)) {
-    if (!(field in AMEND_FIELDS) || nv === undefined) continue
+    if (nv === undefined) continue
+    const sk = parseStopKey(field)
+    if (sk) {
+      const stop = trip.stops.find(x => x.id === sk.stopId)
+      if (!stop || stop.status !== 'delivered') continue
+      const sov = (stop as unknown as Record<string, unknown>)[sk.field]
+      if (String(sov ?? '') === String(nv)) continue
+      changes.push({ field, label: `${stop.city}: ${STOP_AMEND_FIELDS[sk.field]}`, oldValue: display(field, sov), newValue: display(field, nv), raw: nv })
+      continue
+    }
+    if (!(field in AMEND_FIELDS)) continue
     const ov = (trip as unknown as Record<string, unknown>)[field]
     if (String(ov ?? '') === String(nv)) continue
     changes.push({ field, label: AMEND_FIELDS[field], oldValue: display(field, ov), newValue: display(field, nv), raw: nv })
