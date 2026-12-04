@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { SCENARIOS } from '../src/domain/scenarios'
+import { allowed, expectedRefusal, openApp } from './open'
 
 // Phase (e) acceptance: Demo Mode panel, requirement coverage map, Vendor Evaluation Matrix export (read back with openpyxl),
 // and polish (simulated-data marker, 1366x768 layout). Built file over file:// with the network blocked.
@@ -13,12 +14,12 @@ test.beforeEach(async ({ page }) => {
   external = []; consoleErrors = []
   await page.route('**/*', route => {
     const u = route.request().url()
-    if (u.startsWith('file:') || u.startsWith('data:') || u.startsWith('blob:')) return route.continue()
+    if (allowed(u)) return route.continue()
     external.push(u); return route.abort()
   })
-  page.on('console', m => { if (m.type() === 'error') consoleErrors.push(m.text()) })
+  page.on('console', m => { if (m.type() === 'error' && !expectedRefusal(m.text())) consoleErrors.push(m.text()) })
   page.on('pageerror', e => consoleErrors.push(String(e)))
-  await page.goto(APP)
+  await openApp(page, APP)
   await expect(page.getByTestId('page-title')).toHaveText('Daily Transport Dashboard')
 })
 test.afterEach(() => {

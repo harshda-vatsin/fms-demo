@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { allowed, expectedRefusal, isHosted, openApp } from './open'
 
 // Phase (a) acceptance: shell, navigation, role enforcement, demo-date re-basing, seeded exceptions.
 // The app is opened straight from disk (file://) with every non-file request aborted, proving it works with no internet.
@@ -13,12 +14,12 @@ test.beforeEach(async ({ page }) => {
   external = []; consoleErrors = []
   await page.route('**/*', route => {
     const u = route.request().url()
-    if (u.startsWith('file:') || u.startsWith('data:') || u.startsWith('blob:')) return route.continue()
+    if (allowed(u)) return route.continue()
     external.push(u); return route.abort()
   })
-  page.on('console', m => { if (m.type() === 'error') consoleErrors.push(m.text()) })
+  page.on('console', m => { if (m.type() === 'error' && !expectedRefusal(m.text())) consoleErrors.push(m.text()) })
   page.on('pageerror', e => consoleErrors.push(String(e)))
-  await page.goto(APP)
+  await openApp(page, APP)
   await expect(page.getByTestId('page-title')).toHaveText('Daily Transport Dashboard')
 })
 test.afterEach(() => {
@@ -134,7 +135,7 @@ test('expiring-document policy toggle changes the allocation effect (BR-01 warn 
 })
 
 test('works fully offline and Reset restores seeded state', async ({ page, context }) => {
-  await context.setOffline(true)
+  if (!isHosted) await context.setOffline(true)   // hosted: the data is on the server, so only the Reset half applies
   await role(page, 'approver')
   await page.getByTestId('nav-approvals').click()
   await page.getByTestId('apr-table').getByTestId('row').filter({ hasText: 'pending' }).first().click()

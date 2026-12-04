@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { SCENARIOS } from '../src/domain/scenarios'
+import { allowed, expectedRefusal, openApp, phoneSignIn } from './open'
 
 // Phase (d2) acceptance: DEMO-17 anomaly flags, DEMO-18 OCR, AI-006 governance switch, DEMO-19 expense entry/offline sync,
 // DEMO-20 advance/settlement/MIS/reversal. Each test shows the workbook's scenario text and pass criteria in Demo Mode first.
@@ -13,12 +14,12 @@ test.beforeEach(async ({ page }) => {
   external = []; consoleErrors = []
   await page.route('**/*', route => {
     const u = route.request().url()
-    if (u.startsWith('file:') || u.startsWith('data:') || u.startsWith('blob:')) return route.continue()
+    if (allowed(u)) return route.continue()
     external.push(u); return route.abort()
   })
-  page.on('console', m => { if (m.type() === 'error') consoleErrors.push(m.text()) })
+  page.on('console', m => { if (m.type() === 'error' && !expectedRefusal(m.text())) consoleErrors.push(m.text()) })
   page.on('pageerror', e => consoleErrors.push(String(e)))
-  await page.goto(APP)
+  await openApp(page, APP)
   await expect(page.getByTestId('page-title')).toHaveText('Daily Transport Dashboard')
 })
 test.afterEach(() => {
@@ -38,7 +39,7 @@ async function criteriaVisible(page: Page, id: string) {
   await expect(T(page, `crit-${id}`)).toHaveText(s.criteria)
   await expect(T(page, `crit-${id}`).locator('xpath=ancestor::tr').getByText('Phase (d): built')).toBeVisible()
 }
-async function phoneLogin(page: Page, empNo: string) { await T(page, `ph-quick-${empNo}`).click(); await expect(T(page, 'ph-online-pill')).toBeVisible() }
+const phoneLogin = phoneSignIn
 /** Switch to the Transport Manager and approve the newest pending request whose row contains `text`. */
 async function approve(page: Page, text: string | RegExp) {
   await role(page, 'approver'); await T(page, 'nav-approvals').click()

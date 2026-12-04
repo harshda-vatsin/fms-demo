@@ -12,7 +12,7 @@ export type Perm =
 
 export const ROLE_LABEL: Record<Role, string> = {
   dispatcher: 'Transport Dispatcher', approver: 'Transport Manager (Approver)', accounts: 'Accounts / Finance',
-  workshop: 'Workshop Supervisor', admin: 'System Admin', vendor: 'Vendor (Hired Fleet)',
+  workshop: 'Workshop Supervisor', admin: 'System Admin', vendor: 'Vendor (Hired Fleet)', driver: 'Driver (phone app)',
 }
 
 export const USERS: User[] = [
@@ -54,6 +54,7 @@ export const PERMS: Record<Role, Perm[]> = {
     'inventory.view', 'inventory.receive', 'inventory.request', 'approval.view', 'reports.view', 'demo.view',
   ],
   vendor: ['dashboard.view', 'trip.view', 'attendance.view', 'fleet.view', 'doc.upload', 'reports.view', 'demo.view'],
+  driver: [],   // the phone app acts through its own guarded actions, never through office permissions
 }
 
 export const can = (role: Role, perm: Perm) => PERMS[role].includes(perm)

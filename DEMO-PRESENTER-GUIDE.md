@@ -6,14 +6,17 @@ Use this with `DEMO-RUN-SHEET.md`. The run sheet says *what to click*. This guid
 
 **A. Hosted mode, run locally** (branch `hosted-backend`). A real API with a Postgres database behind a sign-in. Deploy steps will be added here once the app is deployed.
 
-> **Status right now (end of Phase 1):** sign-in, roles, the audit log of sign-ins and the demo date are on the server. The trip, expense, fleet and other module data is **still held in the browser tab** until the data-migration phase is finished and passes its gate. Do not tell a client that module data is stored in the database yet.
+> **Status right now (end of Phase 2):** all module data (trips, drivers, vehicles, documents, attendance, expenses, advances, maintenance, tyres, workshop, stock, approvals, notifications, the audit trail, AI flags, API clients and logs) is stored in the database. The same business rules now run on the server, so a change is checked and saved there whatever the browser sends. Say that.
+> **Still in the browser, to be moved in later phases:** the phone's offline queue (held in the tab, Phase 3), report and Excel/PDF generation (Phase 6), the simulated ERP/GPS/FASTag/fuel/OCR (they are simulated either way), and the Pass/Fail marks in Demo Mode. Do not claim the offline queue survives a reload yet.
 
 1. In `sfpl-tms-demo`, start the API: `npm run dev:api`. It uses an in-process Postgres seeded with throwaway accounts, so nothing external is needed. It prints the accounts when it starts. Its data is lost when you stop it.
 2. In a second terminal, start the web app in hosted mode: `VITE_HOSTED=1 npx vite --port 5174` (on Windows PowerShell: `$env:VITE_HOSTED='1'; npx vite --port 5174`).
 3. Open `http://localhost:5174`. Sign in as an office user (password `dev-password` by default):
    `rakesh.meena` (dispatcher), `anita.sharma` (approver), `vikram.joshi` (accounts), `suresh.patil` (workshop), `neha.kulkarni` (admin), `dinesh.rathore` (vendor).
+   **Use `neha.kulkarni` (admin) to present.** Only the admin account can use the "Viewing as" role switcher, and it then has exactly that role's permissions. A named role account (for example the dispatcher) is locked to its own role: that is the point of giving each person a named account.
 4. Driver app (the phone on the right): sign in with a driver ID and PIN `1234` (default). **Mangilal Rathore is `VND-D12`** (a hired driver). Own drivers use IDs like `EMP-4101`.
-5. The role switcher still works as a demo aid. The signed-in bar shows who is really signed in.
+5. The role switcher is a demo aid for the admin account. The signed-in bar shows who is really signed in. The audit trail names the role you are acting as.
+7. Open the app in two browsers or two tabs: a change made in one appears in the other within a few seconds (the screen checks the server every 4 seconds). Reload any time: the data is on the server, not in the tab. **Reset demo data** (admin only) puts all data back to the seed.
 6. Five wrong passwords or PINs lock an account for 15 minutes. An admin can clear every lockout with the demo reset (`POST /api/demo/reset`), which also clears the server audit log.
 
 **B. Offline fallback (the `master` branch, or any build without `VITE_HOSTED`).** One HTML file, no server, no sign-in. Everything below that says "one tab", "reload resets" or "nothing is stored" applies to this mode only. Build it with `npm run build` and open `dist/index.html`. Driver `VND-D12` and PIN `1234` work here too.
@@ -87,7 +90,7 @@ If you don't know, say "I'll confirm and come back in writing". Don't improvise 
 
 ## 6. Known limits and traps to avoid
 
-- **One tab only (offline mode, and hosted mode until the data-migration phase is done).** Module data is held in the tab. A second tab or a reload starts from seed data and loses your allocations. If you allocate a driver and then the phone doesn't show the trip, this is the likely cause. Also check the phone is not set to **Go offline**: an offline phone shows the last-synced trips until it reconnects.
+- **One tab only (offline mode).** Module data is held in the tab. A second tab or a reload starts from seed data and loses your allocations. If you allocate a driver and then the phone doesn't show the trip, this is the likely cause. (In hosted mode the data is on the server, so a reload or a second tab is safe.) In both modes check the phone is not set to **Go offline**: an offline phone shows the last-synced trips until it reconnects. In hosted mode, events saved while the phone is offline are still held in the tab until the phone syncs, so do not reload while the phone is offline.
 - **Seed trips** assigned to drivers have no allocation notification or audit entry, because they were created directly. Show allocation on a fresh trip you create live, so the notification and audit trail appear.
 - **Extra KM is office-raised.** If the client asks "how does the driver request it?", answer: "the driver reports the odometer; the dispatcher raises the extension." That is a deliberate choice, and a driver-side request is a small addition if wanted.
 - **Don't click "Go offline" and forget it.** The phone then shows a stale trip list until you go online.

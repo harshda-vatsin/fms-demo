@@ -1,6 +1,7 @@
 // Shared data model for the SFPL TMS demo. Everything lives in memory.
 
-export type Role = 'dispatcher' | 'approver' | 'accounts' | 'workshop' | 'admin' | 'vendor'
+/** `driver` is only ever the identity of the phone app. It holds no office permissions. */
+export type Role = 'dispatcher' | 'approver' | 'accounts' | 'workshop' | 'admin' | 'vendor' | 'driver'
 export type Ownership = 'own' | 'hired'
 
 export interface User { id: string; name: string; role: Role; branch: string; vendorId?: string; title: string }

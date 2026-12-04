@@ -2,6 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import { useStore } from '../store'
 import type { AuditEntry, Role } from '../domain/types'
 import { api, ApiError, type SessionUser } from '../lib/api'
+import { startSync, stopSync } from '../lib/remote'
+import { USERS } from '../domain/permissions'
 import { Badge } from './components/ui'
 
 interface Hosted { user: SessionUser; signOut(): void }
@@ -16,19 +18,19 @@ export function HostedGate({ children }: { children: ReactNode }) {
   const [phase, setPhase] = useState<'loading' | 'anon' | 'in' | 'down'>('loading')
   const [user, setUser] = useState<SessionUser | null>(null)
 
-  const accept = useCallback((r: Me) => {
-    const s = useStore.getState()
-    s.setRole(r.user.role as Role)
-    if (r.demoDate !== s.settings.demoDate) s.setDemoDate(r.demoDate, true)
+  const accept = useCallback(async (r: Me) => {
+    // the screen opens as the signed-in user's own role; every module's data then comes from the server
+    useStore.setState({ user: USERS.find(u => u.role === (r.user.role as Role)) ?? USERS[0] })
+    await startSync(r.user)
     setUser(r.user); setPhase('in')
   }, [])
   const check = useCallback(async () => {
-    try { accept(await api<Me>('GET', '/api/auth/me')) }
+    try { await accept(await api<Me>('GET', '/api/auth/me')) }
     catch (e) { setPhase(e instanceof ApiError && e.status === 401 ? 'anon' : 'down') }
   }, [accept])
   useEffect(() => { void check() }, [check])
 
-  const signOut = () => { void api('POST', '/api/auth/logout', { kind: 'office' }).finally(() => { setUser(null); setPhase('anon') }) }
+  const signOut = () => { stopSync(); void api('POST', '/api/auth/logout', { kind: 'office' }).finally(() => { setUser(null); setPhase('anon') }) }
 
   if (phase === 'loading') return <div className="h-full grid place-items-center text-slate-500" data-testid="hosted-loading">Connecting to the server…</div>
   if (phase === 'down') return (
@@ -37,18 +39,18 @@ export function HostedGate({ children }: { children: ReactNode }) {
       <p className="text-sm text-slate-600">The hosted database may be waking up. Wait a few seconds and try again.</p>
       <button className="btn-primary" onClick={() => { setPhase('loading'); void check() }}>Try again</button>
     </div></div>)
-  if (phase === 'anon' || !user) return <LoginScreen onSignedIn={r => accept(r)} />
+  if (phase === 'anon' || !user) return <LoginScreen onSignedIn={accept} />
   return <Ctx.Provider value={{ user, signOut }}>{children}</Ctx.Provider>
 }
 
-function LoginScreen({ onSignedIn }: { onSignedIn: (r: Me) => void }) {
+function LoginScreen({ onSignedIn }: { onSignedIn: (r: Me) => Promise<void> }) {
   const [username, setUsername] = useState(''), [password, setPassword] = useState('')
   const [err, setErr] = useState(''), [busy, setBusy] = useState(false)
   const submit = async () => {
     setBusy(true); setErr('')
     try {
       await api('POST', '/api/auth/login', { username, password })
-      onSignedIn(await api<Me>('GET', '/api/auth/me'))
+      await onSignedIn(await api<Me>('GET', '/api/auth/me'))
     } catch (e) { setErr(e instanceof Error ? e.message : 'Sign-in failed'); setPassword('') }
     finally { setBusy(false) }
   }
@@ -73,7 +75,7 @@ export function HostedBar() {
   if (!h) return null
   return (
     <span className="flex items-center gap-2" data-testid="hosted-bar">
-      <Badge tone="green" title="Sign-in, roles and the audit log run on the server. Module data still lives in this browser until the later phases.">Hosted · phase 1</Badge>
+      <Badge tone="green" title="Every module's data is stored in the database. The screen shows a copy, and every change is checked and saved by the server.">Hosted · server data</Badge>
       <span className="text-white/80 text-xs" data-testid="signed-in-as">{h.user.name} ({h.user.username})</span>
       <button className="btn bg-white/10 border-white/25 text-white hover:bg-white/20 btn-sm" data-testid="signout-btn" onClick={h.signOut}>Sign out</button>
     </span>

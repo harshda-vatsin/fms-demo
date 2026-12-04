@@ -1,5 +1,6 @@
 /** True in the hosted build (`VITE_HOSTED=1`): sign-in is required and the API under /api is used. The offline file build leaves it off. */
-export const HOSTED = import.meta.env.VITE_HOSTED === '1'
+// The optional chain keeps this module loadable where there is no Vite (the server runs the same rule engine under Node).
+export const HOSTED = import.meta.env?.VITE_HOSTED === '1'
 
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string) { super(message) }

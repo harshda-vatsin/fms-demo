@@ -5,17 +5,17 @@ import { listAudit, writeAudit } from './audit'
 import { attemptLogin, loadActiveUser, readSession, signSession, type Kind, type PublicUser } from './auth'
 import type { Config } from './config'
 import type { Db } from './db'
+import { currentRev } from './domain'
+import { DRIVER_ACTIONS, readState, realToday, resetDemoData, runAction, setDemoDateAndReseed } from './engine'
+import { ApiError } from './errors'
+
+export { ApiError }
 
 // Office screens and the driver phone share one browser, so each kind has its own cookie and the two sessions coexist.
 const COOKIE: Record<Kind, string> = { office: 'sfpl_office', driver: 'sfpl_driver' }
 const kindOf = (v: unknown): Kind => (v === 'driver' ? 'driver' : 'office')
 
-export class ApiError extends Error {
-  constructor(public status: number, public code: string, message: string) { super(message) }
-}
-
 /** Today in India (the demo's home time zone), unless an administrator has set a demo date. Server-side, so every client agrees. */
-export const realToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
 export async function demoDate(db: Db): Promise<string | null> {
   const r = await db.query<{ value: string }>("select value from demo_settings where key = 'demo_date'")
   return r.rows[0]?.value ?? null
@@ -131,24 +131,44 @@ export function createApp(db: Db, cfg: Config) {
     }) })
   }))
 
+  // ---- application data: every module is read and changed through these two routes ----
+  // State: what the signed-in user is allowed to see. `?rev=N` answers "unchanged" cheaply so screens can poll.
+  app.get('/api/state', (req, res, next) => guard(undefined, kindOf(req.query.as))(req, res, next), wrap(async (req, res) => {
+    const acting = typeof req.query.acting === 'string' ? req.query.acting : undefined
+    const have = typeof req.query.rev === 'string' ? Number(req.query.rev) : NaN
+    const rev = await currentRev(db)
+    if (rev !== null && rev === have) return void res.json({ rev, unchanged: true })
+    res.json(await readState(db, me(res), acting, cfg))
+  }))
+  // One guarded action. The browser may predict the result for a fast screen; only what passes here is saved.
+  app.post('/api/rpc', (req, res, next) => guard(undefined, DRIVER_ACTIONS.has(String(req.body?.action)) ? 'driver' : 'office')(req, res, next), wrap(async (req, res) => {
+    const b = req.body ?? {}
+    if (typeof b.action !== 'string') throw new ApiError(400, 'BAD_REQUEST', 'action is required')
+    try { res.json(await runAction(db, cfg, me(res), { action: b.action, args: b.args, phone: b.phone, queue: b.queue, actingRole: b.actingRole })) }
+    catch (e) {
+      // refusals are part of normal operation (rules at work); log them without the arguments, which may hold business data
+      if (e instanceof ApiError) console.warn(`rpc ${b.action.slice(0, 40)} by ${me(res).username} refused: ${e.status} ${e.code}`)
+      throw e
+    }
+  }))
+
   // ---- demo-only controls (404 unless DEMO_MODE=1) ----
   app.get('/api/demo/date', demoOnly, guard(), wrap(async (_req, res) => { res.json({ demoDate: await demoDate(db), today: await today(db) }) }))
   app.put('/api/demo/date', demoOnly, guard('settings.admin'), wrap(async (req, res) => {
     const d = req.body?.date
     if (d !== null && !validDate(d)) throw new ApiError(400, 'BAD_REQUEST', 'date must be YYYY-MM-DD or null')
     const old = await demoDate(db)
-    if (d === null) await db.query("delete from demo_settings where key = 'demo_date'")
-    else await db.query(`insert into demo_settings (key, value) values ('demo_date', to_jsonb($1::text))
-                         on conflict (key) do update set value = excluded.value, updated_at = now()`, [d])
+    await setDemoDateAndReseed(db, d)   // every seeded date is re-based to the new date, as in the offline build
     await writeAudit(db, actorOf(me(res)), { entity: 'Demo', entityId: 'demo_date', entityLabel: 'Demo date override', action: 'demo_date_set', field: 'demo date', oldValue: old ?? '(real date)', newValue: d ?? '(real date)' }, req.ip)
     res.json({ demoDate: d, today: await today(db) })
   }))
   app.post('/api/demo/reset', demoOnly, guard('settings.admin'), wrap(async (req, res) => {
     if (req.body?.confirm !== true) throw new ApiError(400, 'BAD_REQUEST', 'Send {"confirm": true} to reset the demo data')
+    const keepDate = req.body?.keepDate === true
     await db.query('truncate table audit_log restart identity')
     await db.query('update app_users set failed_attempts = 0, locked_until = null')
-    await db.query("delete from demo_settings where key = 'demo_date'")
-    await writeAudit(db, actorOf(me(res)), { entity: 'Demo', entityId: 'reset', entityLabel: 'Demo data reset', action: 'demo_reset', reason: 'Audit log cleared, lockouts cleared, demo date cleared' }, req.ip)
+    await resetDemoData(db, keepDate)   // all application data, settings and simulation switches back to the seed
+    await writeAudit(db, actorOf(me(res)), { entity: 'Demo', entityId: 'reset', entityLabel: 'Demo data reset', action: 'demo_reset', reason: `All data reseeded, sign-in log cleared, lockouts cleared${keepDate ? ', demo date kept' : ', demo date cleared'}` }, req.ip)
     res.json({ ok: true })
   }))
 

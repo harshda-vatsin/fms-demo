@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 // Credentials come from .seed/credentials.local.txt (git-ignored); against the local dev API they are the dev defaults.
 interface Creds { office: { role: string; username: string; password: string; name: string }[]; pin: string }
 function creds(): Creds {
-  try {
+  if (process.env.E2E_USE_SEED_CREDS) try {
     const t = readFileSync('.seed/credentials.local.txt', 'utf8')
     const office = [...t.matchAll(/^\s+(\w+)\s+([a-z.]+)\s+(\S+)\s+\((.+)\)\s*$/gm)].map(m => ({ role: m[1], username: m[2], password: m[3], name: m[4] }))
     const pin = /PIN (\d+)/.exec(t)?.[1]
@@ -66,11 +66,16 @@ for (const role of ['dispatcher', 'approver', 'accounts', 'workshop', 'admin', '
   })
 }
 
-test('the session survives a reload, and the role switcher still works as a demo aid', async ({ page }) => {
+test('the session survives a reload; only an administrator account can use the role switcher as a demo aid', async ({ page }) => {
   await signIn(page, 'dispatcher')
   await expect(T(page, 'signed-in-as')).toBeVisible()
   await page.reload()
   await expect(T(page, 'signed-in-as')).toContainText(acct('dispatcher').name)
+  await expect(T(page, 'role-switch')).toBeDisabled()             // a named dispatcher account cannot view as another role
+  await T(page, 'signout-btn').click()
+  await expect(T(page, 'login-form')).toBeVisible()
+  await signIn(page, 'admin')
+  await expect(T(page, 'signed-in-as')).toContainText(acct('admin').name)
   await T(page, 'role-switch').selectOption('approver')
   await expect(T(page, 'role-switch')).toHaveValue('approver')
 })

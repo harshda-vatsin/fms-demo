@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { SCENARIOS } from '../src/domain/scenarios'
+import { allowed, expectedRefusal, openApp, phoneSignIn } from './open'
 
 // Phase (b) acceptance: one test per scenario DEMO-01..DEMO-07. Each test (1) shows the workbook's scenario text and
 // "Expected Evidence / Pass Criteria" verbatim in Demo Mode, then (2) drives the real UI, including the phone, and
@@ -13,12 +14,12 @@ test.beforeEach(async ({ page }) => {
   external = []; consoleErrors = []
   await page.route('**/*', route => {
     const u = route.request().url()
-    if (u.startsWith('file:') || u.startsWith('data:') || u.startsWith('blob:')) return route.continue()
+    if (allowed(u)) return route.continue()
     external.push(u); return route.abort()
   })
-  page.on('console', m => { if (m.type() === 'error') consoleErrors.push(m.text()) })
+  page.on('console', m => { if (m.type() === 'error' && !expectedRefusal(m.text())) consoleErrors.push(m.text()) })
   page.on('pageerror', e => consoleErrors.push(String(e)))
-  await page.goto(APP)
+  await openApp(page, APP)
   await expect(page.getByTestId('page-title')).toHaveText('Daily Transport Dashboard')
 })
 test.afterEach(() => {
@@ -62,7 +63,7 @@ async function openTripWhere(page: Page, text: string | RegExp) {
   }
   throw new Error(`no trip row matching ${text}`)
 }
-async function phoneLogin(page: Page, empNo: string) { await T(page, `ph-quick-${empNo}`).click(); await expect(T(page, 'ph-online-pill')).toBeVisible() }
+const phoneLogin = phoneSignIn
 async function deliver(page: Page, km: number) {
   await T(page, 'ph-del-km').fill(String(km)); await T(page, 'ph-photo').click(); await T(page, 'ph-deliver').click()
 }
@@ -185,6 +186,7 @@ test('DEMO-04 · Start, multi-stop delivery with KM/time/GPS/photo, close with f
   // reflected in the office trip sheet: milestones in sequence, with KM readings
   await T(page, 'nav-trips').click()
   await T(page, 'trips-table').getByTestId('row').filter({ hasText: tripNo }).first().click()
+  await expect(T(page, 'milestones').getByTestId('milestone-row')).toHaveCount(5)   // waits: hosted, the screen refetches from the server
   const ms = await T(page, 'milestones').getByTestId('milestone-row').allInnerTexts()
   expect(ms).toHaveLength(5)
   const order = ['Trip started', 'Delivered · Gurugram', 'Delivered · New Delhi', 'Delivered · Ghaziabad', 'Trip closed']

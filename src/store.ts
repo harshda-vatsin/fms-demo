@@ -335,8 +335,7 @@ export const useStore = create<State>((set, get) => {
     setDemoDate(iso, fromServer) {
       setClockDate(iso)
       set({ settings: { ...get().settings, demoDate: iso }, db: seedDb(today()) })
-      // Hosted: the server holds the date override, so every client agrees. Keep it in step unless the change came from the server.
-      if (HOSTED && !fromServer) void api('PUT', '/api/demo/date', { date: iso }).catch(e => get().notify('error', `Demo date not saved on the server: ${e instanceof Error ? e.message : String(e)}`))
+      // Hosted: src/lib/remote.ts replaces this action, so the server holds the date and re-bases the data.
       get().notify('info', iso ? `Demo date set to ${iso}. All seeded dates re-based.` : 'Demo date cleared (using system date)')
     },
     updateSettings(patch) { need('settings.admin'); set({ settings: { ...get().settings, ...patch } }) },

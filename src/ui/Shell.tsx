@@ -4,7 +4,7 @@ import { ROLE_LABEL, USERS, visibleNav } from '../domain/permissions'
 import { fmtDate, today } from '../lib/clock'
 import { Badge, Toasts } from './components/ui'
 import { PhoneFrame } from './PhoneFrame'
-import { HostedBar } from './hosted'
+import { HostedBar, useHosted } from './hosted'
 import { go } from './router'
 import type { Role } from '../domain/types'
 
@@ -12,6 +12,8 @@ const GROUPS = ['Operate', 'Fleet & Workshop', 'Control', 'Platform', 'Demo'] as
 
 export function Shell({ route, children }: { route: string; children: ReactNode }) {
   const user = useStore(s => s.user), setRole = useStore(s => s.setRole), reset = useStore(s => s.reset)
+  const hosted = useHosted()
+  const locked = !!hosted && hosted.user.role !== 'admin'   // hosted: only an administrator account can view as another role
   const demoDate = useStore(s => s.settings.demoDate), phoneOpen = useStore(s => s.phoneOpen), togglePhone = useStore(s => s.togglePhone)
   const nav = visibleNav(user.role)
   const base = '/' + route.split('/').filter(Boolean)[0]
@@ -29,7 +31,7 @@ export function Shell({ route, children }: { route: string; children: ReactNode 
           </span>
           <label className="flex items-center gap-1.5">
             <span className="text-white/70 text-xs hidden sm:inline">Viewing as</span>
-            <select data-testid="role-switch" className="bg-white/10 border border-white/25 rounded px-2 py-1 text-sm text-white" value={user.role} onChange={e => setRole(e.target.value as Role)}>
+            <select data-testid="role-switch" className="bg-white/10 border border-white/25 rounded px-2 py-1 text-sm text-white" value={user.role} disabled={locked} title={locked ? `Signed in as ${hosted?.user.name}. Only an administrator account can view as another role.` : undefined} onChange={e => setRole(e.target.value as Role)}>
               {USERS.map(u => <option key={u.role} value={u.role} className="text-slate-900">{ROLE_LABEL[u.role]}</option>)}
             </select>
           </label>

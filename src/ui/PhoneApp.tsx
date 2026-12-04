@@ -38,7 +38,7 @@ function Login() {
         <input className="input" placeholder="PIN" type="password" value={pin} onChange={e => setPin(e.target.value)} data-testid="ph-pin" />
         <button className="btn-primary w-full" data-testid="ph-login" onClick={() => void signIn()}>Sign in</button>
         <div className="pt-2 text-[10px] uppercase font-semibold text-slate-400">{HOSTED ? 'Driver IDs (the PIN comes from the presenter)' : 'Demo drivers (PIN 1234)'}</div>
-        {QUICK.map(id => { const d = drivers.find(x => x.id === id)!; return (
+        {QUICK.map(id => drivers.find(x => x.id === id)).filter(<T,>(d: T | undefined): d is T => !!d).map(d => { const id = d.id; return (
           <button key={id} className="btn-secondary w-full justify-between" data-testid={`ph-quick-${d.empNo}`} onClick={() => (HOSTED ? setEmp(d.empNo) : run(() => login(d.empNo, '1234')))}>
             <span>{d.name}</span><span className="text-[10px] text-slate-500">{d.vendorId ? 'hired' : 'own'} · {d.empNo}</span>
           </button>) })}

@@ -5,6 +5,8 @@ export interface Db {
   query<T = Record<string, any>>(text: string, params?: unknown[]): Promise<{ rows: T[]; rowCount: number }>
   /** Runs several statements at once (migrations). No parameters. */
   exec(sql: string): Promise<void>
+  /** Runs `fn` in one transaction (commit on success, roll back if it throws). The `q` it receives is bound to that transaction. */
+  tx<T>(fn: (q: Db) => Promise<T>): Promise<T>
 }
 
 /**
@@ -20,8 +22,21 @@ export function pgDb(connectionString: string): Db {
     ssl: local ? undefined : { rejectUnauthorized: false },
   })
   const pool = g.__sfplPool
+  const on = (c: { query: (t: string, p?: unknown[]) => Promise<pg.QueryResult> }): Omit<Db, 'tx'> => ({
+    async query(text, params) { const r = await c.query(text, params as unknown[]); return { rows: r.rows, rowCount: r.rowCount ?? 0 } },
+    async exec(sql) { await c.query(sql) },
+  })
   return {
-    async query(text, params) { const r = await pool.query(text, params as unknown[]); return { rows: r.rows, rowCount: r.rowCount ?? 0 } },
-    async exec(sql) { await pool.query(sql) },
+    ...on(pool),
+    async tx(fn) {
+      const c = await pool.connect()
+      try {
+        await c.query('begin')
+        const out = await fn({ ...on(c), tx: () => { throw new Error('nested transactions are not supported') } })
+        await c.query('commit')
+        return out
+      } catch (e) { await c.query('rollback').catch(() => undefined); throw e }
+      finally { c.release() }
+    },
   }
 }
