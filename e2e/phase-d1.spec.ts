@@ -110,7 +110,7 @@ test('DEMO-15 · API documentation, token + scope permissions, sandbox call and 
   await criteriaVisible(page, 'DEMO-15')
   await role(page, 'admin')
   await T(page, 'nav-integrations').click()
-  await expect(T(page, 'ribbon')).toContainText('SIMULATED')
+  await expect(T(page, 'page-title')).toContainText('Integrations')
 
   // API-001 / API-005: endpoint catalogue with version, scope, schemas and samples
   await T(page, 'tab-docs').click()

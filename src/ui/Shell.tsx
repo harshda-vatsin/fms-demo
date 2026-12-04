@@ -41,7 +41,6 @@ export function Shell({ route, children }: { route: string; children: ReactNode 
           <button className="btn bg-white/10 border-white/25 text-white hover:bg-white/20 btn-sm" data-testid="reset-btn" onClick={() => reset()}>Reset demo data</button>
         </div>
       </header>
-      <div className="shrink-0 bg-amber-100 border-b border-amber-300 text-amber-900 text-[11px] px-4 py-0.5 flex items-center gap-2" data-testid="sim-marker" role="note"><b>Demo data · simulated systems</b><span className="hidden md:inline">ERP, GPS, FASTag, fuel card, OCR and AI are simulated. Nothing here is connected to a real system.</span></div>
       <div className="flex-1 flex min-h-0">
         <nav className="w-56 shrink-0 bg-white border-r border-slate-200 overflow-y-auto py-2" aria-label="Main">
           {GROUPS.map(g => {

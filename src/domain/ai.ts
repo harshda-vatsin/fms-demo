@@ -4,7 +4,7 @@
 // Nothing in this file approves, verifies or posts an expense.
 import type { Db, Expense, OcrDoc, Settings, Trip } from './types'
 
-export const AI_LABEL = 'Rule-based, simulated. No trained model is used.'
+export const AI_LABEL = 'Rule-based. No trained model'
 
 /** Assumed tank capacity (litres) by vehicle type. Demo configuration, not master data. */
 export const TANK_L: Record<string, number> = { 'Truck 10W': 300, 'Truck 6W': 200, LCV: 70 }

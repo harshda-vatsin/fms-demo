@@ -220,7 +220,7 @@ export const useStore = create<State>((set, get) => {
     let resp: Record<string, unknown> = auth.ok ? {} : { error: auth.status === 401 ? 'unauthorized' : auth.status === 403 ? 'forbidden' : 'not_found', message: auth.message }
     const key = i.idempotencyKey?.trim() || undefined
     let create: { trip: Trip; head: string; amount: number; description?: string } | undefined
-    if (auth.ok && sim.apiFail) { status = 503; outcome = 'failed'; resp = { error: 'service_unavailable', message: 'Simulated upstream failure. The request was not processed; retry with the same Idempotency-Key.' } }
+    if (auth.ok && sim.apiFail) { status = 503; outcome = 'failed'; resp = { error: 'service_unavailable', message: 'Upstream failure. The request was not processed; retry with the same Idempotency-Key.' } }
     else if (auth.ok) {
       const ep = findEndpoint(method, path)!
       const q = new URLSearchParams(path.split('?')[1] ?? '')
@@ -273,7 +273,7 @@ export const useStore = create<State>((set, get) => {
     if (ok) { ev.status = 'success'; ev.error = undefined; ev.httpStatus = 201 } else { ev.status = 'failed'; ev.error = err; ev.httpStatus = 503 }
   }
   type Audit = (e: Omit<AuditEntry, 'id' | 'ts' | 'user' | 'role'>) => void
-  const ERP_DOWN = 'ERP-503: Oracle posting service unavailable (simulated)'
+  const ERP_DOWN = 'ERP-503: ERP posting service unavailable'
   const postSettlementErp = (d: Db, nid: (p: string) => string, audit: Audit, adv: Advance, st: Settlement, fail: boolean) => {
     const key = `ERP-advance_settlement-${st.id}`, trip = d.trips.find(t => t.id === adv.tripId)
     if (fail) { st.erpStatus = 'failed'; st.erpError = ERP_DOWN; erpEvent(d, nid, 'advance_settlement', st.id, key, false, ERP_DOWN); audit({ entity: 'Advance', entityId: adv.id, entityLabel: `${trip?.tripNo} advance`, action: 'erp_posting_failed', field: 'ERP status', oldValue: 'not sent', newValue: 'failed', reason: ERP_DOWN }) }
@@ -518,12 +518,12 @@ export const useStore = create<State>((set, get) => {
     // ---- Simulation controls (deterministic demo) ----
     setErpFail(on) {
       set({ sim: { ...get().sim, erpFail: on } })
-      get().notify(on ? 'warn' : 'info', on ? 'ERP failure FORCED: the next posting will fail (simulated)' : 'ERP failure cleared: postings succeed again')
+      get().notify(on ? 'warn' : 'info', on ? 'ERP failure on: the next posting will fail' : 'ERP failure cleared: postings succeed again')
     },
     setApiFail(on) {
       need('api.console')
       set({ sim: { ...get().sim, apiFail: on } })
-      get().notify(on ? 'warn' : 'info', on ? 'API failure FORCED: authorised calls return 503 (simulated upstream failure)' : 'API failure cleared')
+      get().notify(on ? 'warn' : 'info', on ? 'API failure on: authorised calls return 503' : 'API failure cleared')
     },
     callApi(i) { return runApi(i) },
     replayApi(callId) {
@@ -538,7 +538,7 @@ export const useStore = create<State>((set, get) => {
       const w = get().db.webhooks.find(x => x.id === id)
       if (!w) throw new RuleError('API-004', 'Webhook not found')
       mutate((d, { id: nid }) => deliverWebhook(d, nid, w.event, `TEST-${nid('WHT').slice(-4)}`))
-      get().notify('success', `Test event "${w.event}" delivered (simulated: no external endpoint is contacted)`)
+      get().notify('success', `Test event "${w.event}" delivered`)
     },
     // ---- AI features (DEMO-17 / DEMO-18 / AI-006) ----
     setAiEnabled(on) {
@@ -951,7 +951,7 @@ export const useStore = create<State>((set, get) => {
         if (!ev) { ev = { id: nid('INT'), system: 'ERP/Oracle', direction: 'out', entity: 'expense_posting', refId: x.expNo, ts: nowISO(), status: 'pending', attempts: 0, idempotencyKey: key, payload: `{"exp":"${x.expNo}","amount":${x.amount},"costCentre":"${x.costCentre}"}` }; d.integrationEvents.unshift(ev) }
         ev.attempts += 1; ev.lastAttemptAt = nowISO()
         if (fail) {
-          const msg = 'ERP-503: Oracle posting service unavailable (simulated)'
+          const msg = 'ERP-503: ERP posting service unavailable'
           ev.status = 'failed'; ev.error = msg; ev.httpStatus = 503; x.erpStatus = 'failed'; x.erpError = msg
           audit({ entity: 'Expense', entityId: x.id, entityLabel: x.expNo, action: 'erp_posting_failed', field: 'ERP status', oldValue: 'not sent', newValue: 'failed', reason: msg })
         } else {
@@ -1241,9 +1241,9 @@ export const useStore = create<State>((set, get) => {
           erpStatus: 'not_sent', exceptions: [], seqRevisions: [], amendments: [], createdBy: user.name, createdAt: nowISO(), version: 1,
         })
         d.integrationEvents.unshift({ id: id('INT'), system: 'ERP/Oracle', direction: 'in', entity: 'delivery_note', refId: x.dcNo, ts: nowISO(), status: 'success', attempts: 1, idempotencyKey: `ERP-delivery_note-${x.dcNo}`, payload: `{"dc":"${x.dcNo}","lines":${x.lines.length}}`, httpStatus: 200, lastAttemptAt: nowISO() })
-        audit({ entity: 'Trip', entityId: newId, entityLabel: newId.replace('TRIP', 'TR'), action: 'imported_from_erp', field: 'DC', newValue: `${x.dcNo} · ${x.lines.length} unloading points`, reason: 'Simulated ERP delivery note' })
+        audit({ entity: 'Trip', entityId: newId, entityLabel: newId.replace('TRIP', 'TR'), action: 'imported_from_erp', field: 'DC', newValue: `${x.dcNo} · ${x.lines.length} unloading points`, reason: 'ERP delivery note' })
       })
-      get().notify('success', `Imported ${dc.dcNo} with ${dc.lines.length} unloading points (simulated ERP)`)
+      get().notify('success', `Imported ${dc.dcNo} with ${dc.lines.length} unloading points`)
       return get().db.trips.find(t => t.id === newId)!
     },
 
@@ -1464,8 +1464,8 @@ export const useStore = create<State>((set, get) => {
         const orig = t.stops.map(s => s.id)
         ;[pend[0].seq, pend[1].seq] = [pend[1].seq, pend[0].seq]
         t.stops.sort((a, b) => a.seq - b.seq); t.version += 1
-        t.seqRevisions.push({ id: id('REV'), requestedBy: 'Office (simulated)', at: nowISO(), reason: 'Simulated: office re-sequenced while the driver was offline', originalOrder: orig, revisedOrder: t.stops.map(s => s.id), approvalId: '-', status: 'approved' })
-        audit({ entity: 'Trip', entityId: t.id, entityLabel: t.tripNo, action: 'stop_sequence_changed', field: 'stop sequence', oldValue: `${pend[1].city} → ${pend[0].city}`, newValue: `${pend[0].city} → ${pend[1].city}`, reason: 'Simulated office re-sequence (scenario control)' })
+        t.seqRevisions.push({ id: id('REV'), requestedBy: 'Office', at: nowISO(), reason: 'Office re-sequenced while the driver was offline', originalOrder: orig, revisedOrder: t.stops.map(s => s.id), approvalId: '-', status: 'approved' })
+        audit({ entity: 'Trip', entityId: t.id, entityLabel: t.tripNo, action: 'stop_sequence_changed', field: 'stop sequence', oldValue: `${pend[1].city} → ${pend[0].city}`, newValue: `${pend[0].city} → ${pend[1].city}`, reason: 'Office re-sequence' })
       })
       get().notify('warn', 'Office re-sequenced the next two stops. Any offline delivery of the old next stop will now conflict.')
     },

@@ -103,7 +103,7 @@ test('Matrix export reads back in openpyxl: 127 rows, no blank status, original 
   ck.forEach(r => { expect(r[2]).toContain(r[0]); expect(r[3]).toContain('Simulated') })
 })
 
-test('Polish: simulated-data marker everywhere; no horizontal overflow at 1366x768', async ({ page }) => {
+test('Polish: no disclaimer bar or ribbons on any screen; no horizontal overflow at 1366x768', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 })
   await role(page, 'admin')
   let visited = 0
@@ -111,8 +111,9 @@ test('Polish: simulated-data marker everywhere; no horizontal overflow at 1366x7
     if (!(await T(page, `nav-${id}`).count())) continue
     visited += 1
     await T(page, `nav-${id}`).click()
-    await expect(T(page, 'sim-marker')).toBeVisible()
-    await expect(T(page, 'sim-marker')).toContainText('simulated systems')
+    await expect(T(page, 'page-title')).toBeVisible()
+    await expect(T(page, 'sim-marker')).toHaveCount(0)
+    await expect(T(page, 'ribbon')).toHaveCount(0)
     const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
     expect(over, `${id} overflows horizontally`).toBeLessThanOrEqual(0)
   }

@@ -37,7 +37,7 @@ function Login() {
         <input className="input" placeholder="Employee / vendor ID" value={emp} onChange={e => setEmp(e.target.value)} data-testid="ph-emp" />
         <input className="input" placeholder="PIN" type="password" value={pin} onChange={e => setPin(e.target.value)} data-testid="ph-pin" />
         <button className="btn-primary w-full" data-testid="ph-login" onClick={() => void signIn()}>Sign in</button>
-        <div className="pt-2 text-[10px] uppercase font-semibold text-slate-400">{HOSTED ? 'Driver IDs (the PIN comes from the presenter)' : 'Demo drivers (PIN 1234)'}</div>
+        <div className="pt-2 text-[10px] uppercase font-semibold text-slate-400">{HOSTED ? 'Drivers' : 'Drivers (PIN 1234)'}</div>
         {QUICK.map(id => drivers.find(x => x.id === id)).filter(<T,>(d: T | undefined): d is T => !!d).map(d => { const id = d.id; return (
           <button key={id} className="btn-secondary w-full justify-between" data-testid={`ph-quick-${d.empNo}`} onClick={() => (HOSTED ? setEmp(d.empNo) : run(() => login(d.empNo, '1234')))}>
             <span>{d.name}</span><span className="text-[10px] text-slate-500">{d.vendorId ? 'hired' : 'own'} · {d.empNo}</span>
@@ -100,7 +100,7 @@ function TripsTab({ driverId, open }: { driverId: string; open: (id: string) => 
         <div className="font-semibold mb-1">Today’s attendance</div>
         {att ? <div className="flex items-center gap-1.5"><Status value={att.status} />{att.geoValid != null && <Badge tone={att.geoValid ? 'green' : 'red'}>{att.distanceM} m {att.geoValid ? 'inside' : 'OUTSIDE'} geo-fence</Badge>}{att.source === 'office' && <Badge tone="purple">marked by office</Badge>}</div>
           : queued ? <Badge tone="amber">check-in saved, waiting to sync</Badge>
-            : <div className="space-y-1"><div className="text-slate-500">Not marked yet. GPS is simulated: pick a position.</div>
+            : <div className="space-y-1"><div className="text-slate-500">Not marked yet. Pick a position.</div>
               <button className="btn-primary w-full" data-testid="ph-attend-ok" onClick={() => run(() => mark(site.lat + 0.0006, site.lng))}>Check in at plant</button>
               <button className="btn-secondary w-full" data-testid="ph-attend-out" onClick={() => run(() => mark(site.lat + 0.013, site.lng))}>Check in from 1.4 km away</button></div>}
       </div>
@@ -206,7 +206,7 @@ function TripScreen({ driverId, tripId, onBack }: { driverId: string; tripId: st
           <b>Start trip</b>
           <label className="label">Opening odometer (km)</label>
           <input className="input" inputMode="numeric" value={openKm} onChange={e => setOpenKm(e.target.value)} data-testid="ph-open-km" />
-          <div className="text-[10px] text-slate-400">GPS and time are captured automatically (GPS simulated).</div>
+          <div className="text-[10px] text-slate-400">GPS and time are captured automatically.</div>
           <button className="btn-primary w-full" data-testid="ph-start" onClick={() => run(() => driverStartTrip(t.id, Number(openKm)))}>Start trip</button>
         </div>)}
 
@@ -217,10 +217,10 @@ function TripScreen({ driverId, tripId, onBack }: { driverId: string; tripId: st
           {loadStep === 0 && <button className="btn-secondary w-full" data-testid="ph-arrive" onClick={() => run(() => driverLoading(t.id, 'loading_arrival', undefined, ''))}>Arrived at loading point</button>}
           {loadStep === 1 && (<>
             <input className="input" inputMode="numeric" placeholder={`Start-load odometer (≥ ${lastReading(t)})`} value={loadKm} onChange={e => setLoadKm(e.target.value)} data-testid="ph-load-km" />
-            <button className={loadPhoto ? 'btn-secondary w-full' : 'btn-secondary w-full border-dashed'} data-testid="ph-load-photo" onClick={() => setLoadPhoto(`LOAD_${t.tripNo}.jpg`)}>{loadPhoto ? `📷 ${loadPhoto}` : '📷 Capture loading photo (simulated)'}</button>
+            <button className={loadPhoto ? 'btn-secondary w-full' : 'btn-secondary w-full border-dashed'} data-testid="ph-load-photo" onClick={() => setLoadPhoto(`LOAD_${t.tripNo}.jpg`)}>{loadPhoto ? `📷 ${loadPhoto}` : '📷 Capture loading photo'}</button>
             <button className="btn-primary w-full" data-testid="ph-load-done" onClick={() => { if (run(() => driverLoading(t.id, 'loading_done', Number(loadKm), loadPhoto))) { setLoadKm(''); setLoadPhoto('') } }}>Loading complete</button></>)}
           {loadStep === 2 && (<>
-            <button className={loadPhoto ? 'btn-secondary w-full' : 'btn-secondary w-full border-dashed'} data-testid="ph-disp-photo" onClick={() => setLoadPhoto(`DISPATCH_${t.tripNo}.jpg`)}>{loadPhoto ? `📷 ${loadPhoto}` : '📷 Capture dispatch document (simulated)'}</button>
+            <button className={loadPhoto ? 'btn-secondary w-full' : 'btn-secondary w-full border-dashed'} data-testid="ph-disp-photo" onClick={() => setLoadPhoto(`DISPATCH_${t.tripNo}.jpg`)}>{loadPhoto ? `📷 ${loadPhoto}` : '📷 Capture dispatch document'}</button>
             <button className="btn-primary w-full" data-testid="ph-dispatch" onClick={() => { if (run(() => driverLoading(t.id, 'dispatch', undefined, loadPhoto))) setLoadPhoto('') }}>Dispatch</button></>)}
           {requireLoading && loadStep < 3 && <div className="text-[10px] text-amber-700">Dispatch is mandatory before the first delivery (policy ON).</div>}
         </div>)}
@@ -231,10 +231,10 @@ function TripScreen({ driverId, tripId, onBack }: { driverId: string; tripId: st
           <div className="text-slate-500">{next.customer}</div>
           <label className="label">Odometer at delivery (≥ {lastReading(t)})</label>
           <input className="input" inputMode="numeric" value={delKm} onChange={e => setDelKm(e.target.value)} data-testid="ph-del-km" />
-          <button className={photo ? 'btn-secondary w-full' : 'btn-secondary w-full border-dashed'} data-testid="ph-photo" onClick={() => setPhoto(`POD_${next.dcLine}_${t.tripNo}.jpg`)}>{photo ? `📷 ${photo}` : '📷 Capture delivery photo (simulated)'}</button>
+          <button className={photo ? 'btn-secondary w-full' : 'btn-secondary w-full border-dashed'} data-testid="ph-photo" onClick={() => setPhoto(`POD_${next.dcLine}_${t.tripNo}.jpg`)}>{photo ? `📷 ${photo}` : '📷 Capture delivery photo'}</button>
           <button className="text-[10px] text-brand-600 underline" data-testid="ph-nophoto-toggle" onClick={() => { setNoPhoto(!noPhoto); setPhoto('') }}>{noPhoto ? 'Capture a photo instead' : 'Photo not possible?'}</button>
           {noPhoto && <input className="input" placeholder="Why can't a photo be taken? (flagged for the office)" value={noPhotoReason} onChange={e => setNoPhotoReason(e.target.value)} data-testid="ph-nophoto-reason" />}
-          <div className="text-[10px] text-slate-400">GPS {next.lat.toFixed(4)}, {next.lng.toFixed(4)} (simulated) · time captured on confirm</div>
+          <div className="text-[10px] text-slate-400">GPS {next.lat.toFixed(4)}, {next.lng.toFixed(4)} · time captured on confirm</div>
           <button className="btn-primary w-full" data-testid="ph-deliver" onClick={() => { if (run(() => driverDeliverStop(t.id, next.id, Number(delKm), photo, noPhoto ? noPhotoReason : undefined))) { setDelKm(''); setPhoto(''); setNoPhoto(false); setNoPhotoReason('') } }}>Confirm delivery</button>
         </div>)}
 
@@ -290,7 +290,7 @@ function ExpenseCard({ driverId, tripId }: { driverId: string; tripId: string })
       {fuel && <div className="grid grid-cols-2 gap-1.5"><input className="input" inputMode="decimal" placeholder="Litres" value={f.litres} onChange={e => setF({ ...f, litres: e.target.value })} data-testid="ph-exp-litres" /><input className="input" inputMode="decimal" placeholder="Rate / L" value={f.rate} onChange={e => setF({ ...f, rate: e.target.value })} data-testid="ph-exp-rate" /><input className="input col-span-2" placeholder="Bill number" value={f.invoice} onChange={e => setF({ ...f, invoice: e.target.value })} data-testid="ph-exp-invoice" /></div>}
       {limit && <div className="text-[11px] bg-amber-50 text-amber-800 rounded px-1.5 py-1" data-testid="ph-exp-limit">Over the ₹{limit} limit for this head. A reason is required and the Transport Manager must approve.</div>}
       <input className="input" placeholder={limit ? 'Reason (required)' : 'Note (optional)'} value={f.desc} onChange={e => setF({ ...f, desc: e.target.value })} data-testid="ph-exp-desc" />
-      <button className={f.photo ? 'btn-secondary w-full' : 'btn-secondary w-full border-dashed'} data-testid="ph-exp-photo" onClick={() => setF({ ...f, photo: `BILL_${ref}.jpg` })}>{f.photo ? `📷 ${f.photo}` : '📷 Capture bill photo (simulated)'}</button>
+      <button className={f.photo ? 'btn-secondary w-full' : 'btn-secondary w-full border-dashed'} data-testid="ph-exp-photo" onClick={() => setF({ ...f, photo: `BILL_${ref}.jpg` })}>{f.photo ? `📷 ${f.photo}` : '📷 Capture bill photo'}</button>
       <button className="btn-primary w-full" data-testid="ph-exp-save" onClick={save}>Save expense</button>
       <div className="text-[10px] text-slate-400">Saved on the phone first. It syncs when online; saving twice with the same entry never creates two expenses.</div>
       <div data-testid="ph-exp-list">
@@ -308,7 +308,7 @@ export function ScenarioControls() {
   const pending = phone.driverId ? db.offlineEvents.filter(e => e.driverId === phone.driverId && ['pending', 'failed'].includes(e.status) && !e.resolution).length : 0
   return (
     <div className="w-[300px] mt-3 card p-2.5 text-xs space-y-1.5" data-testid="scenario-controls">
-      <div className="font-semibold text-slate-700">Scenario controls <span className="font-normal text-slate-400">(simulated network)</span></div>
+      <div className="font-semibold text-slate-700">Scenario controls</div>
       <button className={`btn w-full ${phone.online ? 'btn-secondary' : 'btn-primary'}`} data-testid="sc-offline" onClick={() => setOnline(!phone.online)}>{phone.online ? 'Go offline' : 'Go online (auto-sync)'}</button>
       <button className="btn-secondary w-full" data-testid="sc-loss" onClick={() => armMidSyncLoss()}>Simulate network loss mid-sync{phone.armedLoss ? ' (armed)' : ''}</button>
       <button className="btn-secondary w-full" data-testid="sc-conflict" onClick={() => run(forceConflict)}>Force sync conflict</button>

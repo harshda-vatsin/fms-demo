@@ -74,9 +74,9 @@ test('DEMO-01 · DC import with line-wise unloading points, own allocation, visi
 
   await T(page, 'nav-trips').click()
   await T(page, 'import-erp-btn').click()
-  await expect(T(page, 'toast-success').last()).toContainText('simulated ERP')
+  await expect(T(page, 'toast-success').last()).toContainText('unloading points')
   await expect(T(page, 'trip-title')).toContainText('DC-4500123')
-  await expect(T(page, 'trip-title')).toContainText('from ERP (simulated)')
+  await expect(T(page, 'trip-title')).toContainText('from ERP')
   const rows = T(page, 'stops-table').getByTestId('stop-row')
   await expect(rows).toHaveCount(3)
   const expected = [['1', '10', 'Sharma Building Traders', 'Gurugram'], ['2', '20', 'Mehta Plumbing Depot', 'New Delhi'], ['3', '30', 'Kapoor Hardware Hub', 'Ghaziabad']]

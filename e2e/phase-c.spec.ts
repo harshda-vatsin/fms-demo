@@ -206,7 +206,7 @@ test('DEMO-08 · FASTag and fuel capture, validation, approval, ERP posting and 
   await expect(T(page, 'erp-fail-banner')).toBeVisible()
   await T(page, 'exp-post').click()
   await expect(toastErr(page)).toContainText('ERP-503')
-  await expect(T(page, 'exp-erp')).toContainText('ERP-503: Oracle posting service unavailable (simulated)')   // error reason on screen
+  await expect(T(page, 'exp-erp')).toContainText('ERP-503: ERP posting service unavailable')   // error reason on screen
   await expect(T(page, 'exp-attempts')).toContainText('Attempts 1')
   await T(page, 'erp-fail-btn').click()                                                 // clear the forced failure
   await expect(T(page, 'exp-post')).toHaveText('Retry posting')
@@ -249,7 +249,7 @@ test('DEMO-09 · Statutory documents: versions, expiry, reminders, allocation bl
   await expect(alerts).toContainText('EXPIRED 12 day(s) ago: allocation blocked')
   await expect(alerts).toContainText('expires in 20 day(s)')
   await expect(alerts).toContainText('30-day reminder crossed')
-  await expect(alerts).toContainText('reminder queued (simulated)')
+  await expect(alerts).toContainText('reminder queued')
 
   // allocation control: expired insurance blocks, then a renewed version clears it
   await T(page, 'probe-vehicle').selectOption('VH-03'); await T(page, 'probe-driver').selectOption('D-03')

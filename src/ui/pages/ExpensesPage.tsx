@@ -4,7 +4,7 @@ import { can } from '../../domain/permissions'
 import { matchFeedToTrip } from '../../domain/rules'
 import { EXPENSE_HEADS } from '../../domain/seed'
 import { fmtDateTime, fmtINR, nowISO } from '../../lib/clock'
-import { Badge, Card, DataTable, PageHeader, Ribbon, Status, Tabs } from '../components/ui'
+import { Badge, Card, DataTable, PageHeader, Status, Tabs } from '../components/ui'
 import { go } from '../router'
 import { AdvancesTab, MisTab } from './TexPanels'
 import type { Db, Expense } from '../../domain/types'
@@ -74,13 +74,12 @@ export function ExpensesPage() {
 
   return (
     <div>
-      <PageHeader title="Expenses" subtitle="FASTag, fuel and trip expenses: capture, validate, verify, approve and post to ERP, with reconciliation." reqs="FLT-007 · FLT-008 · FLT-010 · ERP-003 · BR-08 · BR-09 · BR-10"
+      <PageHeader title="Expenses"
         actions={<>
           {mayEnter && <button className="btn-secondary" data-testid="dup-btn" onClick={submitDuplicate}>Submit duplicate</button>}
           {(can(user.role, 'expense.post') || user.role === 'admin') && <button className={erpFail ? 'btn-danger' : 'btn-secondary'} data-testid="erp-fail-btn" onClick={() => S.setErpFail(!erpFail)}>{erpFail ? 'ERP failure FORCED (click to clear)' : 'Force ERP failure'}</button>}
         </>} />
-      <Ribbon real="validation, duplicate keys, linkage rules, approval flow, posting idempotency and reconciliation totals" mocked="FASTag / fuel-card statements and ERP (Oracle) responses: the failure and document numbers are produced locally" />
-      {erpFail && <div className="mb-3 text-sm bg-red-50 border border-red-200 text-red-700 rounded-md px-3 py-2" data-testid="erp-fail-banner">ERP failure is forced (simulated). The next posting will fail with ERP-503 and can be retried after clearing it.</div>}
+      {erpFail && <div className="mb-3 text-sm bg-red-50 border border-red-200 text-red-700 rounded-md px-3 py-2" data-testid="erp-fail-banner">ERP failure is on: the next posting will fail (ERP-503). Clear it, then retry.</div>}
       <Tabs value={tab} onChange={setTab} tabs={[
         { id: 'all', label: 'Expense register', count: all.length }, { id: 'capture', label: 'Capture expense' },
         { id: 'feed', label: 'Statement feed & reconciliation', count: db.feed.filter(f => !f.matchedExpenseId).length || undefined }, { id: 'adv', label: 'Advances', count: db.advances.length }, { id: 'mis', label: 'Trip cost MIS' }]} />
@@ -192,7 +191,7 @@ export function ExpensesPage() {
                 {cf.kind === 'trip' && <div className="col-span-2"><label className="label">Description</label><input className="input" value={cf.description} onChange={e => setCf({ ...cf, description: e.target.value })} data-testid="cap-desc" /></div>}
               </div>
               <div className="flex items-center gap-2 flex-wrap">
-                <button className="btn-secondary" data-testid="cap-attach" onClick={() => setCf({ ...cf, evidence: [...cf.evidence, `${cf.kind === 'fuel' ? 'fuel_bill' : 'receipt'}_${cf.evidence.length + 1}.jpg`] })}>📎 Attach bill (simulated)</button>
+                <button className="btn-secondary" data-testid="cap-attach" onClick={() => setCf({ ...cf, evidence: [...cf.evidence, `${cf.kind === 'fuel' ? 'fuel_bill' : 'receipt'}_${cf.evidence.length + 1}.jpg`] })}>📎 Attach bill</button>
                 <span className="flex gap-1" data-testid="cap-evidence">{cf.evidence.map(f => <Badge key={f} tone="blue">{f}</Badge>)}</span>
                 <span className="flex-1" /><button className="btn-secondary" data-testid="cap-sample" onClick={sample}>Fill a sample fuel bill</button>
                 <button className="btn-primary" data-testid="cap-submit" onClick={submit}>Submit expense</button>

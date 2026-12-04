@@ -51,7 +51,7 @@ test('DEMO-17: anomaly flags are explained, overridable with a note, and never a
   await role(page, 'accounts')
   await criteriaVisible(page, 'DEMO-17')
   await T(page, 'nav-ai').click()
-  await expect(T(page, 'ai-label')).toContainText('Rule-based, simulated')
+  await expect(T(page, 'ai-label')).toContainText('Rule-based')
   await expect(T(page, 'ai-label')).toContainText('No trained model')
   await T(page, 'ai-scan').click()                                              // seed data only: a short, clear list first
   const seedRows = await T(page, 'ai-flags').getByTestId('row').count()

@@ -3,7 +3,7 @@ import { DocumentsPanel } from './PhaseC'
 import { useScopedDb, useStore } from '../../store'
 import { addDays, fmtDate, fmtINR, fmtNum, today } from '../../lib/clock'
 import { currentVersion, docState, stockOf, tyreKmRun } from '../../domain/rules'
-import { Badge, Card, DataTable, OwnershipBadge, PageHeader, Ribbon, Status, Tabs } from '../components/ui'
+import { Badge, Card, DataTable, OwnershipBadge, PageHeader, Status, Tabs } from '../components/ui'
 
 export function FleetPage() {
   const db = useScopedDb()
@@ -20,8 +20,7 @@ export function FleetPage() {
 
   return (
     <div>
-      <PageHeader title="Fleet & Documents" subtitle="Vehicle, driver and vendor masters, with statutory documents and expiry control." reqs="FLT-001..006 · BR-01 · BR-02 · R-12" />
-      <Ribbon real="expiry state is computed against the demo date; expired documents block allocation, expiring ones warn (policy in Settings)" mocked="uploaded files are metadata only" />
+      <PageHeader title="Fleet & Documents" />
       <Tabs value={tab} onChange={setTab} tabs={[
         { id: 'vehicles', label: 'Vehicles', count: db.vehicles.length }, { id: 'drivers', label: 'Drivers', count: db.drivers.length },
         { id: 'vendors', label: 'Vendors', count: db.vendors.length }, { id: 'docs', label: 'Documents', count: docRows.length }]} />

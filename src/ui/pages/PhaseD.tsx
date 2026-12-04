@@ -5,7 +5,7 @@ import { ENDPOINTS, API_VERSION } from '../../domain/api'
 import { NO_FILTERS, REPORT_META, buildReport, canOpenReport, drillExpenses, filterTrips, type ReportFilters, type ReportId } from '../../domain/reports'
 import { fmtDateTime, fmtINR, today } from '../../lib/clock'
 import { XLSX_MIME, download, toPdf, toXlsx } from '../../lib/export'
-import { Badge, Card, DataTable, PageHeader, Ribbon, Status, Tabs } from '../components/ui'
+import { Badge, Card, DataTable, PageHeader, Status, Tabs } from '../components/ui'
 import { go, useRoute } from '../router'
 import { ReportR08 } from './Control'
 
@@ -25,8 +25,7 @@ export function ReportsPage() {
   if (m && (LIVE as string[]).includes(m[1])) return <ReportView id={m[1] as ReportId} />
   return (
     <div>
-      <PageHeader title="Reports" subtitle="Role-based standard reports with filters, drill-down and Excel/PDF export." reqs="RPT-001 · R-01..R-23" />
-      <Ribbon real="R-01, R-02, R-08, R-10, R-20 and R-21 are working reports on live data (R-02/10/20/21 export to real .xlsx and .pdf files)" mocked="the other 17 reports are defined in the catalogue but not built: mock-only" />
+      <PageHeader title="Reports" />
       <Card><DataTable testid="reports-table" rows={REPORTS.map(([id, name]) => ({ id, name }))} pageSize={25}
         cols={[
           { key: 'id', header: 'ID', render: r => <b className="font-mono">{r.id}</b> }, { key: 'n', header: 'Report', render: r => r.name },
@@ -53,7 +52,7 @@ function ReportView({ id }: { id: ReportId }) {
   if (!allowed || !rep) {
     return (
       <div>{back}
-        <PageHeader title={`${id} ${REPORT_META[id].name}`} reqs="RPT-001 · R-20 · R-21 · SEC-001" />
+        <PageHeader title={`${id} ${REPORT_META[id].name}`} />
         <div className="card p-6" data-testid="access-restricted"><Badge tone="red">Access restricted</Badge>
           <p className="mt-2 text-sm text-slate-600">Cost reports are limited to roles with cost-report access (Transport Manager, Accounts, System Admin). You are signed in as <b>{user.role}</b>.</p></div>
       </div>)
@@ -75,9 +74,8 @@ function ReportView({ id }: { id: ReportId }) {
   const r21Trips = id === 'R-21' && sel ? buildReport(db, 'R-20', { ...f, ownership: sel as 'own' | 'hired' }).rows : []
   return (
     <div>{back}
-      <PageHeader title={`${id} ${rep.name}`} subtitle={rep.basis} reqs={`${id} · RPT-001 · R-01..R-23`}
+      <PageHeader title={`${id} ${rep.name}`}
         actions={<><button className="btn-primary" data-testid="export-xlsx" onClick={exportX}>Export Excel</button><button className="btn-secondary" data-testid="export-pdf" onClick={exportP}>Export PDF</button></>} />
-      <Ribbon real="filters, drill-down, totals and both exports are computed from live trips and expenses; vendor users only ever see their own fleet" mocked="none" />
       <Card className="mb-3"><div className="p-3 grid grid-cols-2 md:grid-cols-5 gap-2 text-sm" data-testid="report-filters">
         <div><label className="label">From</label><input type="date" className="input" value={f.from} onChange={e => set({ from: e.target.value })} data-testid="f-from" /></div>
         <div><label className="label">To</label><input type="date" className="input" value={f.to} onChange={e => set({ to: e.target.value })} data-testid="f-to" /></div>
@@ -135,15 +133,14 @@ export function IntegrationsPage() {
 
   return (
     <div>
-      <PageHeader title="Integrations & API" subtitle="Interface health, API catalogue, sandbox, request log and webhooks." reqs="ERP-001..004 · INT-* · API-001..005 · NFR-09"
+      <PageHeader title="Integrations & API"
         actions={mayCall ? <button className={apiFail ? 'btn-danger' : 'btn-secondary'} data-testid="api-fail-btn" onClick={() => act(() => S.setApiFail(!apiFail))}>{apiFail ? 'API failure FORCED (click to clear)' : 'Force API failure'}</button> : undefined} />
-      <Ribbon real="catalogue, token and scope checks, status codes, reference IDs, idempotency, retry/replay and request logging run inside the demo" mocked="the API gateway is SIMULATED: calls run in the browser against the demo store, not over HTTP. Webhooks are recorded, not delivered to any external endpoint. ERP/GPS/FASTag/fuel-card/HR/Finance links are simulated" />
-      {apiFail && <div className="mb-3 text-sm bg-red-50 border border-red-200 text-red-700 rounded-md px-3 py-2" data-testid="api-fail-banner">API failure is forced (simulated). Authorised calls return 503 until it is cleared; then Replay them with the same Idempotency-Key.</div>}
+      {apiFail && <div className="mb-3 text-sm bg-red-50 border border-red-200 text-red-700 rounded-md px-3 py-2" data-testid="api-fail-banner">API failure is on: calls return 503. Clear it, then replay with the same Idempotency-Key.</div>}
       <Tabs value={tab} onChange={setTab} tabs={[{ id: 'events', label: 'Health & events' }, { id: 'docs', label: 'API documentation', count: ENDPOINTS.length }, { id: 'sandbox', label: 'Sandbox' }, { id: 'log', label: 'Request log', count: db.apiCalls.length || undefined }, { id: 'hooks', label: 'Webhooks & reconciliation' }]} />
 
       {tab === 'events' && (<>
         <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-3 mb-4" data-testid="health">
-          {db.integrationHealth.map(h => <div key={h.system} className="card p-3"><div className="text-xs text-slate-500">{h.system}</div><div className="mt-1"><Status value={h.status} /></div><div className="text-[10px] text-slate-400 mt-1">simulated · {fmtDateTime(h.lastSync)}</div></div>)}
+          {db.integrationHealth.map(h => <div key={h.system} className="card p-3"><div className="text-xs text-slate-500">{h.system}</div><div className="mt-1"><Status value={h.status} /></div><div className="text-[10px] text-slate-400 mt-1">{fmtDateTime(h.lastSync)}</div></div>)}
         </div>
         <Card title="Interface events and error queue"><DataTable testid="int-table" rows={[...db.integrationEvents].sort((a, b) => b.ts.localeCompare(a.ts))} pageSize={12}
           cols={[
@@ -179,7 +176,7 @@ export function IntegrationsPage() {
 
       {tab === 'sandbox' && (
         <div className="grid lg:grid-cols-2 gap-4">
-          <Card title="Sandbox request (simulated gateway)">
+          <Card title="Sandbox request">
             {!mayCall ? <div className="p-4 text-sm text-slate-500" data-testid="sandbox-denied">Your role can view the API log but cannot place sandbox calls (needs api.console).</div> : (
               <div className="p-4 space-y-3 text-sm" data-testid="sandbox">
                 <div className="flex flex-wrap gap-2 items-center"><span className="label m-0">Token</span>
@@ -220,7 +217,7 @@ export function IntegrationsPage() {
 
       {tab === 'hooks' && (
         <div className="space-y-4">
-          <Card title="Webhook subscriptions (simulated delivery)"><DataTable testid="hooks-table" rows={db.webhooks}
+          <Card title="Webhook subscriptions"><DataTable testid="hooks-table" rows={db.webhooks}
             cols={[
               { key: 'e', header: 'Event', render: w => <b className="font-mono text-xs">{w.event}</b> }, { key: 'u', header: 'Target URL (not contacted)', render: w => <span className="font-mono text-xs">{w.url}</span> },
               { key: 's', header: 'Status', render: w => <Status value={w.status} /> }, { key: 'l', header: 'Last delivery', render: w => (w.lastDelivery ? `${fmtDateTime(w.lastDelivery)} · HTTP ${w.lastStatus}` : 'never') },

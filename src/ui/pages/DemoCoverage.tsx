@@ -4,7 +4,7 @@ import { SCENARIOS, type DemoResult } from '../../domain/scenarios'
 import { COVERAGE, MODULE_GROUPS, REQUIREMENTS, STATUS_LABEL, countByStatus, coverageOf, moduleGroup, type CovStatus } from '../../domain/coverage'
 import { buildMatrixWorkbook, matrixRows, screenLabel } from '../../domain/matrix'
 import { XLSX_MIME, download } from '../../lib/export'
-import { Badge, Card, DataTable, PageHeader, Ribbon } from '../components/ui'
+import { Badge, Card, DataTable, PageHeader } from '../components/ui'
 import { go } from '../router'
 
 const RESULT_LABEL: Record<DemoResult, string> = { not_run: 'Not run', pass: 'Pass', fail: 'Fail' }
@@ -20,9 +20,8 @@ export function DemoPage() {
   const jump = (route: string, role: Parameters<typeof setRole>[0]) => { setRole(role); go(route) }
   return (
     <div>
-      <PageHeader title="Demo Mode" subtitle="The 20 scenarios SFPL will score, with their pass criteria verbatim from the workbook." reqs="Demo & UAT Checklist"
+      <PageHeader title="Demo Mode"
         actions={<button className="btn-secondary" data-testid="demo-reset" onClick={() => resetDemoResults()}>Reset results</button>} />
-      <Ribbon real="scenario text and pass criteria are copied verbatim from the workbook's Demo & UAT Checklist; Pass / Fail marks are yours and are kept in memory only (cleared on reload or Reset)" mocked="each scenario's simulated parts are listed under Simulated; nothing here is a claim about production systems" />
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-3" data-testid="demo-summary">
         <Summary label="Demo scenarios passed" id="sum-pass" value={n('pass')} tone="text-emerald-700" />
         <Summary label="Demo scenarios failed" id="sum-fail" value={n('fail')} tone="text-red-700" />
@@ -70,9 +69,8 @@ export function CoveragePage() {
   const mitigation = matrixRows().filter(r => r.mitigation).length
   return (
     <div>
-      <PageHeader title="Requirement Coverage" subtitle="Every workbook requirement, how far the demo shows it, where, and what is simulated or limited." reqs={`${REQUIREMENTS.length} requirements`}
+      <PageHeader title="Requirement Coverage"
         actions={<button className="btn-primary" data-testid="matrix-export" onClick={exportMatrix}>Export Vendor Evaluation Matrix (.xlsx)</button>} />
-      <Ribbon real="status is assigned per requirement from what the demo actually does; a unit test fails if any of the 127 IDs has no entry" mocked="Mock-only means shown as a simulated feed or catalogue entry. The Capability Status in the export is a suggestion for the vendor to confirm. Costs, effort, dependencies and delivery dates are left blank" />
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-3" data-testid="cov-summary">
         {(Object.keys(STATUS_LABEL) as CovStatus[]).map(k => (
           <div key={k} className="card p-3"><Badge tone={STATUS_TONE[k]}>{STATUS_LABEL[k]}</Badge>

@@ -3,7 +3,7 @@ import { act, useScopedDb, useStore } from '../../store'
 import { can } from '../../domain/permissions'
 import { now, fmtDateTime, fmtINR, fmtNum, today } from '../../lib/clock'
 import { isDelayed, kmStatus, matchFeedToTrip } from '../../domain/rules'
-import { Badge, Card, DataTable, OwnershipBadge, PageHeader, Ribbon, Status, Tabs } from '../components/ui'
+import { Badge, Card, DataTable, OwnershipBadge, PageHeader, Status, Tabs } from '../components/ui'
 import { go } from '../router'
 import type { AttendanceStatus } from '../../domain/types'
 
@@ -36,8 +36,8 @@ export function TripsPage() {
 
   return (
     <div>
-      <PageHeader title="Trips" subtitle="Trip register, ERP import, allocation, trip sheet and KM control. Click a trip to open it." reqs="TRP-001 · TRP-002 · TRP-003 · TRP-008 · TRP-020 · R-02"
-        actions={can(user.role, 'trip.create') && <><button className="btn-secondary" data-testid="manual-trip-btn" onClick={() => setShowManual(!showManual)}>New manual trip</button><button className="btn-primary" data-testid="import-erp-btn" onClick={() => importOne()}>Import from ERP (simulated)</button></>} />
+      <PageHeader title="Trips"
+        actions={can(user.role, 'trip.create') && <><button className="btn-secondary" data-testid="manual-trip-btn" onClick={() => setShowManual(!showManual)}>New manual trip</button><button className="btn-primary" data-testid="import-erp-btn" onClick={() => importOne()}>Import from ERP</button></>} />
       {showManual && can(user.role, 'trip.create') && (
         <Card title="Authorised manual trip entry (no ERP delivery note)" className="mb-4">
           <div className="p-4 space-y-3 text-sm" data-testid="manual-form">
@@ -60,7 +60,6 @@ export function TripsPage() {
             <button className="btn-primary" data-testid="mf-submit" onClick={submitManual}>Create manual trip</button>
           </div>
         </Card>)}
-      <Ribbon real="import, allocation rules, trip lifecycle, edits, KM approval and offline sync logic" mocked="the ERP delivery notes are seeded sample data; there is no Oracle connection" />
       <Tabs value={tab} onChange={setTab} tabs={[{ id: 'all', label: 'All trips', count: rows.length }, { id: 'dc', label: 'ERP DC inbox', count: db.erpDcs.filter(d => d.status === 'new').length }, { id: 'sync', label: 'Offline sync & exceptions', count: conflicts.length || undefined }]} />
       {tab === 'all' && (
         <Card>
@@ -158,8 +157,7 @@ export function AttendancePage() {
   const mayMark = can(user.role, 'attendance.mark')
   return (
     <div>
-      <PageHeader title="Attendance & Availability" subtitle="Driver attendance with geo-validation, and vehicle availability for the day." reqs="TRP-005 · TRP-006 · TRP-007 · R-04 · R-05" />
-      <Ribbon real="status, geo-fence distance check and the allocation block on leave/absent are live" mocked="phone GPS coordinates are seeded" />
+      <PageHeader title="Attendance & Availability" />
       <Tabs value={tab} onChange={setTab} tabs={[{ id: 'drivers', label: 'Drivers today', count: todays.length }, { id: 'vehicles', label: 'Vehicles today', count: db.vehicleDay.length }]} />
       {tab === 'drivers' && (
         <Card><DataTable testid="att-table" rows={todays} pageSize={20}

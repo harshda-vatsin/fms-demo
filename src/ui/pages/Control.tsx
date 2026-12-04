@@ -5,7 +5,7 @@ import { act, useScopedDb, useStore } from '../../store'
 import { can } from '../../domain/permissions'
 import { fmtDateTime, fmtINR, fmtNum, today } from '../../lib/clock'
 import { kmStatus } from '../../domain/rules'
-import { Badge, Card, DataTable, PageHeader, Ribbon, Status } from '../components/ui'
+import { Badge, Card, DataTable, PageHeader, Status } from '../components/ui'
 import { go } from '../router'
 
 const TYPE_LABEL: Record<string, string> = {
@@ -24,8 +24,7 @@ export function ApprovalsPage() {
   const mayDecide = can(user.role, 'approval.decide')
   return (
     <div>
-      <PageHeader title="Approvals Inbox" subtitle="Every request with its pending approver, comments and full decision history." reqs="APR-001 · APR-002 · TRP-013 · TRP-017 · BR-12" />
-      <Ribbon real="decision rights are enforced in the store: only roles with approval.decide can approve, reject or return" mocked="approver hierarchy is a single Transport Manager role in this demo" />
+      <PageHeader title="Approvals Inbox" />
       {!mayDecide && <div className="mb-3 text-sm bg-amber-50 border border-amber-200 text-amber-800 rounded-md px-3 py-2" data-testid="no-decide-note">You are signed in as <b>{user.role}</b>. You can view requests and their history but cannot approve or reject them.</div>}
       <div className="grid lg:grid-cols-5 gap-4">
         <Card className="lg:col-span-3"><DataTable testid="apr-table" rows={rows} pageSize={10} onRow={a => { setSel(a.id); setComment('') }}
@@ -75,8 +74,7 @@ export function ReportR08() {
   return (
     <div>
       <button className="text-xs text-brand-600 mb-2" onClick={() => go('/reports')} data-testid="back-reports">‹ All reports</button>
-      <PageHeader title="R-08 Kilometre variance and extension" subtitle="Target KM vs actual KM, excess KM, extension requests, reasons, approvers and pending approvals." reqs="R-08 · TRP-017 · BR-06" />
-      <Ribbon real="every figure is computed from trips and approvals; drill-down is on the Trips screen" mocked="no Excel/PDF export on this report (export is on R-02, R-10, R-20 and R-21)" />
+      <PageHeader title="R-08 Kilometre variance and extension" />
       <Card><DataTable testid="r08-table" rows={rows} pageSize={15} empty="No trips with KM variance or extension requests"
         cols={[
           { key: 'trip', header: 'Trip', render: r => <button className="font-semibold text-brand-700 hover:underline" onClick={() => go(`/trips/${r.trip.id}`)}>{r.trip.tripNo}</button> },
@@ -101,7 +99,7 @@ export function AuditPage() {
   const db = useScopedDb()
   return (
     <div>
-      <PageHeader title="Audit Log" subtitle="Who changed what, when and why. Entries are append-only." reqs="NFR-06 · SEC-001 · BR-13" />
+      <PageHeader title="Audit Log" />
       {HOSTED && <ServerAuditPanel />}
       <Card><DataTable testid="audit-table" rows={db.audit} pageSize={15} empty="No audit entries yet" searchText={a => `${a.entity} ${a.entityLabel} ${a.user} ${a.action} ${a.field}`}
         cols={[
@@ -121,7 +119,7 @@ export function SettingsPage() {
   const [rem, setRem] = useState(s.reminderDays.join(', '))
   return (
     <div className="max-w-3xl">
-      <PageHeader title="Settings" subtitle="Demo controls and policy configuration." reqs="BR-01 · FLT-005 · TEX-004" />
+      <PageHeader title="Settings" />
       <Card title="Demo date override">
         <div className="p-4 space-y-2">
           <p className="text-sm text-slate-600">Every seeded date (document expiry, trips, attendance, feeds) is relative to the demo date, so “expiring in 20 days” stays true. Applying a date re-seeds the demo data.</p>

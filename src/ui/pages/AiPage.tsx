@@ -3,7 +3,7 @@ import { act, useScopedDb, useStore } from '../../store'
 import { can } from '../../domain/permissions'
 import { AI_LABEL, GOVERNANCE, LOW_CONFIDENCE, OCR_FIELDS, ruleLabel } from '../../domain/ai'
 import { fmtDateTime, fmtINR } from '../../lib/clock'
-import { Badge, Card, DataTable, PageHeader, Ribbon, Status, Tabs } from '../components/ui'
+import { Badge, Card, DataTable, PageHeader, Status, Tabs } from '../components/ui'
 import { go } from '../router'
 
 export function AiPage() {
@@ -12,9 +12,8 @@ export function AiPage() {
   useEffect(() => { if (!enabled && tab !== 'gov') setTab('gov') }, [enabled, tab])
   return (
     <div>
-      <PageHeader title="AI Assist" subtitle="Expense anomaly flagging and fuel-bill OCR, always with human review." reqs="AI-002 · AI-004 · AI-006"
+      <PageHeader title="AI Assist"
         actions={<span className="text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-300 rounded-md px-2.5 py-1" data-testid="ai-label">{AI_LABEL}</span>} />
-      <Ribbon real="explainable rule scoring over live expense data; mandatory human override note; mandatory OCR validation gate; global disable switch" mocked="no machine-learning model exists: anomaly rules are hand-written and the OCR result is canned sample data. Nothing is auto-approved or auto-posted" />
       {!enabled && <div className="mb-3 text-sm bg-red-50 border border-red-200 text-red-700 rounded-md px-3 py-2" data-testid="ai-disabled-banner">AI features are switched OFF by the administrator. Anomaly flagging and OCR are unavailable everywhere. Existing expenses are untouched.</div>}
       <Tabs value={tab} onChange={setTab} tabs={[...(enabled ? [{ id: 'flags', label: 'Anomaly flags' }, { id: 'ocr', label: 'Bill OCR' }] : []), { id: 'gov', label: 'AI governance' }]} />
       {enabled && tab === 'flags' && <Flags mayEnter={can(user.role, 'expense.enter')} />}
@@ -96,7 +95,7 @@ function Ocr() {
           <Card title="Original document (retained)" right={<Badge tone="blue">{doc.fileName}</Badge>}>
             <div className="p-4" data-testid="ocr-original">
               <pre className="bg-amber-50 border border-amber-200 rounded p-3 text-xs leading-5 font-mono whitespace-pre-wrap shadow-inner" data-testid="ocr-original-text">{doc.originalLines.join('\n')}</pre>
-              <div className="text-[11px] text-slate-500 mt-2">Simulated scan of the original. It stays viewable after validation and after the expense is created. Uploaded {fmtDateTime(doc.uploadedAt)}.</div>
+              <div className="text-[11px] text-slate-500 mt-2">Original scan, uploaded {fmtDateTime(doc.uploadedAt)}.</div>
             </div>
           </Card>
           <Card title="Extracted fields" right={<span data-testid="ocr-status"><Status value={doc.status === 'extracted' ? 'pending' : doc.status === 'validated' ? 'verified' : 'posted'} label={doc.status} /></span>}>

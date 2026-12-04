@@ -37,14 +37,10 @@ export function Status({ value, label }: { value: string; label?: string }) {
 }
 export const OwnershipBadge = ({ o }: { o: 'own' | 'hired' }) => <Badge tone={o === 'own' ? 'blue' : 'purple'}>{o === 'own' ? 'Own' : 'Hired'}</Badge>
 
-export function PageHeader({ title, subtitle, reqs, actions }: { title: string; subtitle?: string; reqs?: string; actions?: ReactNode }) {
+export function PageHeader({ title, actions }: { title: string; actions?: ReactNode }) {
   return (
-    <div className="flex items-start justify-between gap-4 mb-4">
-      <div>
-        <h1 className="text-xl font-semibold text-slate-900" data-testid="page-title">{title}</h1>
-        {subtitle && <p className="text-slate-500 mt-0.5">{subtitle}</p>}
-        {reqs && <p className="text-[11px] text-slate-400 mt-1 font-mono">{reqs}</p>}
-      </div>
+    <div className="flex items-center justify-between gap-4 mb-4">
+      <h1 className="text-xl font-semibold text-slate-900" data-testid="page-title">{title}</h1>
       {actions && <div className="flex gap-2 shrink-0">{actions}</div>}
     </div>
   )
@@ -89,17 +85,6 @@ export function Empty({ title, hint }: { title: string; hint?: string }) {
     <div className="py-10 text-center" data-testid="empty-state">
       <div className="text-slate-700 font-medium">{title}</div>
       {hint && <div className="text-slate-500 text-sm mt-1">{hint}</div>}
-    </div>
-  )
-}
-
-/** Honest status ribbon: says what is real logic and what is simulated on this screen. */
-export function Ribbon({ real, mocked, phase }: { real?: string; mocked?: string; phase?: string }) {
-  return (
-    <div className="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-[11px] bg-white border border-slate-200 rounded-md px-3 py-1.5" data-testid="ribbon">
-      {real && <span><b className="text-emerald-700">Real logic:</b> <span className="text-slate-600">{real}</span></span>}
-      {mocked && <span><b className="text-amber-700">Simulated:</b> <span className="text-slate-600">{mocked}</span></span>}
-      {phase && <span><b className="text-slate-500">Workflow build:</b> <span className="text-slate-600">{phase}</span></span>}
     </div>
   )
 }

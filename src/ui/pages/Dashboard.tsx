@@ -3,7 +3,7 @@ import { useScopedDb, useStore } from '../../store'
 import { now, today, fmtDateTime } from '../../lib/clock'
 import { docState, isDelayed, kmStatus, matchFeedToTrip } from '../../domain/rules'
 import { canRead, routeAllowed } from '../../domain/permissions'
-import { Badge, Card, DataTable, Kpi, OwnershipBadge, PageHeader, Ribbon, Status } from '../components/ui'
+import { Badge, Card, DataTable, Kpi, OwnershipBadge, PageHeader, Status } from '../components/ui'
 import { go } from '../router'
 
 /** R-01 Daily transport dashboard + the exception summary that feeds R-22. */
@@ -54,8 +54,7 @@ export function Dashboard() {
 
   return (
     <div>
-      <PageHeader title="Daily Transport Dashboard" subtitle="Trips planned, allocated, started, in transit, delivered, closed, delayed and pending approval. Own vs hired split." reqs="R-01 · RPT-001 · TRP-002" />
-      <Ribbon real="all counts are computed live from the trip, approval, document and attendance records" mocked="ERP, GPS, FASTag and fuel-card feeds are simulated data" />
+      <PageHeader title="Daily Transport Dashboard" />
       {!see.trips && <div className="mb-4 rounded border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600" data-testid="no-trip-access">Trip figures are not available to your role. The cards below show only what your role may view.</div>}
       {see.trips && <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-3 mb-4" data-testid="kpis">
         <Kpi label="Planned" value={m.planned} tone="gray" testid="kpi-planned" />
@@ -79,7 +78,7 @@ export function Dashboard() {
             ))}
           </div>
         </Card>}
-        <Card title="Exceptions needing attention" className={see.trips ? 'lg:col-span-2' : 'lg:col-span-3'} right={<span className="text-[11px] text-slate-400">feeds R-22</span>}>
+        <Card title="Exceptions needing attention" className={see.trips ? 'lg:col-span-2' : 'lg:col-span-3'}>
           <ul className="divide-y divide-slate-100 text-sm" data-testid="exceptions">
             {[
               ['Expired documents (vehicle/driver)', see.docs ? m.ex.expired : null, 'red', '/fleet', 'ex-expired'],

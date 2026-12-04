@@ -289,7 +289,7 @@ export function applySync(events: OfflineEvent[], serverKeys: Set<string>, syncT
   let processed = 0
   const next = [...events].sort((a, b) => a.eventTime.localeCompare(b.eventTime)).map(e => {
     if (e.status !== 'pending' && e.status !== 'failed') return e
-    if (opt.failAll || (opt.failAfter != null && processed >= opt.failAfter)) return { ...e, status: 'failed' as const, attempts: e.attempts + 1, error: 'Network unreachable (simulated)' }
+    if (opt.failAll || (opt.failAfter != null && processed >= opt.failAfter)) return { ...e, status: 'failed' as const, attempts: e.attempts + 1, error: 'Network unreachable' }
     processed++
     if (serverKeys.has(e.idempotencyKey)) return { ...e, status: 'duplicate_suppressed' as const, attempts: e.attempts + 1, syncTime, error: undefined }
     const conflict = opt.conflictFor?.(e)

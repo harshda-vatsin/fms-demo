@@ -74,11 +74,11 @@ export function TripDetail({ id }: { id: string }) {
   return (
     <div>
       <button className="text-xs text-brand-600 mb-2" onClick={() => go('/trips')} data-testid="back-trips">‹ All trips</button>
-      <PageHeader title={trip.tripNo} subtitle={`${trip.plantName} → ${trip.destinationSummary}`} reqs="TRP-001 · TRP-008 · TRP-013 · TRP-014 · TRP-017 · BR-03 · BR-05 · BR-07" />
+      <PageHeader title={trip.tripNo} />
       <div className="flex flex-wrap items-center gap-2 mb-4" data-testid="trip-title">
         <Status value={trip.status} />{isDelayed(trip, now()) && <Badge tone="red">delayed</Badge>}<OwnershipBadge o={trip.ownership} />
         <Badge tone="gray">Sheet: {trip.sheetStatus}</Badge><Status value={trip.erpStatus} label={`ERP ${trip.erpStatus.replace('_', ' ')}`} />
-        {trip.dcNo && <span className="text-xs font-mono text-slate-500">{trip.dcNo}{trip.origin === 'erp' ? ' · from ERP (simulated)' : ''}</span>}
+        {trip.dcNo && <span className="text-xs font-mono text-slate-500">{trip.dcNo}{trip.origin === 'erp' ? ' · from ERP' : ''}</span>}
         {trip.origin === 'manual' && <Badge tone="amber">Manual entry (non-ERP)</Badge>}
         {vendor && <span className="text-xs text-slate-600">Vendor: <b data-testid="trip-vendor">{vendor.name}</b> ({vendor.code})</span>}
         <span className="text-xs text-slate-500">Load {trip.loadT} t · planned {fmtDateTime(trip.plannedStart)}</span>

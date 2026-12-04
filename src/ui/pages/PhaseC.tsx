@@ -3,7 +3,7 @@ import { act, useScopedDb, useStore } from '../../store'
 import { can } from '../../domain/permissions'
 import { TYRE_POSITIONS, checkAllocation, currentVersion, docState, stockOf, tyreKmRun } from '../../domain/rules'
 import { addDays, fmtDate, fmtDateTime, fmtINR, fmtNum, today } from '../../lib/clock'
-import { Badge, Card, DataTable, OwnershipBadge, PageHeader, Ribbon, Status, Tabs } from '../components/ui'
+import { Badge, Card, DataTable, OwnershipBadge, PageHeader, Status, Tabs } from '../components/ui'
 import { go, useRoute } from '../router'
 import type { DocOwner, JobCard, Trip } from '../../domain/types'
 
@@ -43,7 +43,7 @@ export function DocumentsPanel() {
 
   return (
     <div className="space-y-4">
-      <Card title={`Expiry alerts and reminders (thresholds: ${settings.reminderDays.join(', ')} days)`} right={<span className="text-[11px] text-slate-400">reminders are queued, not sent: simulated</span>}>
+      <Card title={`Expiry alerts and reminders (thresholds: ${settings.reminderDays.join(', ')} days)`}>
         <div className="p-3 space-y-1" data-testid="doc-alerts">
           {!alerts.length && <div className="text-sm text-slate-500">No documents inside a reminder window.</div>}
           {alerts.map(d => {
@@ -51,7 +51,7 @@ export function DocumentsPanel() {
             return (
               <div key={d.id} className="flex items-center justify-between text-sm border-t border-slate-100 pt-1" data-testid="doc-alert">
                 <span><b>{label(d.ownerType, d.ownerId)}</b> · {d.kind} · {d.daysLeft! < 0 ? <span className="text-red-700 font-semibold">EXPIRED {-d.daysLeft!} day(s) ago: allocation blocked</span> : <>expires in <b>{d.daysLeft}</b> day(s) <span className="text-slate-500">({th}-day reminder crossed)</span></>}</span>
-                <Badge tone={d.daysLeft! < 0 ? 'red' : 'amber'}>{d.daysLeft! < 0 ? 'escalated to Transport Manager (queued)' : 'reminder queued (simulated)'}</Badge>
+                <Badge tone={d.daysLeft! < 0 ? 'red' : 'amber'}>{d.daysLeft! < 0 ? 'escalated to Transport Manager (queued)' : 'reminder queued'}</Badge>
               </div>)
           })}
         </div>
@@ -84,7 +84,7 @@ export function DocumentsPanel() {
               <F label="Number"><input className="input" value={f.number} onChange={e => setF({ ...f, number: e.target.value })} data-testid="doc-number" /></F>
               <F label="Issue date"><input type="date" className="input" value={f.issueDate} onChange={e => setF({ ...f, issueDate: e.target.value })} data-testid="doc-issue" /></F>
               <F label="Expiry date"><input type="date" className="input" value={f.expiryDate ?? ''} onChange={e => setF({ ...f, expiryDate: e.target.value || null })} data-testid="doc-expiry" /></F>
-              <F label="File" span={2}><button className="btn-secondary w-full" data-testid="doc-attach" onClick={attach}>{f.fileName ? `📎 ${f.fileName}` : '📎 Attach file (simulated)'}</button></F>
+              <F label="File" span={2}><button className="btn-secondary w-full" data-testid="doc-attach" onClick={attach}>{f.fileName ? `📎 ${f.fileName}` : '📎 Attach file'}</button></F>
             </div>
             <button className="btn-primary" data-testid="doc-save" onClick={() => { const before = useStore.getState().db.audit.length; act(() => S.uploadDoc(f)); if (useStore.getState().db.audit.length > before) setF({ ...f, number: '', fileName: '' }) }}>Save document / new version</button>
           </div>
@@ -158,8 +158,7 @@ export function MaintenancePage() {
 
   return (
     <div>
-      <PageHeader title="Maintenance, Accidents & Tyres" subtitle="Preventive schedule, repair history, incident records, tyre lifecycle and the per-vehicle history." reqs="FLT-011..015 · BR-11 · R-13 · R-14 · R-15" />
-      <Ribbon real="records, search, vehicle history, cost roll-ups, tyre uniqueness/position/KM rules" mocked="photographs and invoices are file names only: no files are stored" />
+      <PageHeader title="Maintenance, Accidents & Tyres" />
       <Tabs value={tab} onChange={setTab} tabs={[{ id: 'pm', label: 'PM schedule', count: pmRows.length }, { id: 'rec', label: 'Maintenance records', count: db.maintenance.length }, { id: 'acc', label: 'Accidents', count: db.accidents.length }, { id: 'hist', label: 'Vehicle history' }, { id: 'tyre', label: 'Tyres', count: db.tyres.length }]} />
 
       {tab === 'pm' && <Card><DataTable testid="pm-table" rows={pmRows} pageSize={12}
@@ -187,7 +186,7 @@ export function MaintenancePage() {
                 <F label="Parts (₹)"><input className="input" value={mf.parts} onChange={e => setMf({ ...mf, parts: e.target.value })} data-testid="mnt-parts" /></F>
                 <F label="Downtime (h)"><input className="input" value={mf.downtime} onChange={e => setMf({ ...mf, downtime: e.target.value })} data-testid="mnt-downtime" /></F>
               </div>
-              <div className="flex items-center gap-2"><button className="btn-secondary" data-testid="mnt-attach" onClick={() => setMf({ ...mf, attachments: [...mf.attachments, `invoice_${mf.attachments.length + 1}.pdf`] })}>📎 Attach invoice / photo (simulated)</button><span className="flex gap-1" data-testid="mnt-files">{mf.attachments.map(a => <Badge key={a} tone="blue">{a}</Badge>)}</span><span className="flex-1" />
+              <div className="flex items-center gap-2"><button className="btn-secondary" data-testid="mnt-attach" onClick={() => setMf({ ...mf, attachments: [...mf.attachments, `invoice_${mf.attachments.length + 1}.pdf`] })}>📎 Attach invoice / photo</button><span className="flex gap-1" data-testid="mnt-files">{mf.attachments.map(a => <Badge key={a} tone="blue">{a}</Badge>)}</span><span className="flex-1" />
                 <button className="btn-primary" data-testid="mnt-submit" onClick={() => { const n = useStore.getState().db.maintenance.length; act(() => S.addMaintenance({ vehicleId: mf.vehicleId, kind: mf.kind, date: mf.date, odometer: Number(mf.odometer), workshop: mf.workshop, description: mf.description, labour: Number(mf.labour) || 0, parts: Number(mf.parts) || 0, downtimeHrs: Number(mf.downtime) || 0, invoiceNo: mf.invoiceNo, attachments: mf.attachments })); if (useStore.getState().db.maintenance.length > n) { setHv(mf.vehicleId); setMf({ ...mf, description: '', labour: '', parts: '', downtime: '', invoiceNo: '', attachments: [] }); setShowM(false) } }}>Save record</button></div>
             </div></Card>)}
           <Card><DataTable testid="mnt-table" rows={[...db.maintenance].sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id))} pageSize={10} searchText={m => `${veh(m.vehicleId)?.regNo} ${m.description} ${m.workshop} ${m.invoiceNo}`}
@@ -218,7 +217,7 @@ export function MaintenancePage() {
                 <F label="Insurance claim ref"><input className="input" value={af.insuranceRef} onChange={e => setAf({ ...af, insuranceRef: e.target.value })} data-testid="acc-claim" /></F>
                 <F label="Description" span={2}><input className="input" value={af.description} onChange={e => setAf({ ...af, description: e.target.value })} data-testid="acc-desc" /></F>
               </div>
-              <div className="flex items-center gap-2 flex-wrap"><button className="btn-secondary" data-testid="acc-photo" onClick={() => setAf({ ...af, photos: [...af.photos, `photo_${af.photos.length + 1}.jpg`] })}>📷 Add photo (simulated)</button><button className="btn-secondary" data-testid="acc-invoice" onClick={() => setAf({ ...af, invoices: [...af.invoices, `estimate_${af.invoices.length + 1}.pdf`] })}>📎 Add invoice / estimate (simulated)</button>
+              <div className="flex items-center gap-2 flex-wrap"><button className="btn-secondary" data-testid="acc-photo" onClick={() => setAf({ ...af, photos: [...af.photos, `photo_${af.photos.length + 1}.jpg`] })}>📷 Add photo</button><button className="btn-secondary" data-testid="acc-invoice" onClick={() => setAf({ ...af, invoices: [...af.invoices, `estimate_${af.invoices.length + 1}.pdf`] })}>📎 Add invoice / estimate</button>
                 <span className="flex gap-1" data-testid="acc-files">{[...af.photos, ...af.invoices].map(a => <Badge key={a} tone="blue">{a}</Badge>)}</span><span className="flex-1" />
                 <button className="btn-primary" data-testid="acc-submit" onClick={() => { const n = useStore.getState().db.accidents.length; act(() => S.addAccident({ vehicleId: af.vehicleId, driverId: af.driverId, dateTime: af.dateTime.length === 16 ? `${af.dateTime}:00` : af.dateTime, location: af.location, type: af.type, severity: af.severity, description: af.description, thirdParty: af.thirdParty || undefined, policeRef: af.policeRef || undefined, insuranceRef: af.insuranceRef || undefined, estimate: Number(af.estimate) || 0, photos: af.photos, invoices: af.invoices })); if (useStore.getState().db.accidents.length > n) { setHv(af.vehicleId); setAf({ ...af, location: '', description: '', thirdParty: '', policeRef: '', insuranceRef: '', estimate: '', photos: [], invoices: [] }); setShowA(false) } }}>Save incident</button></div>
             </div></Card>)}
@@ -319,9 +318,8 @@ function JobCardList() {
   const veh = (id: string) => db.vehicles.find(v => v.id === id)
   return (
     <div>
-      <PageHeader title="Workshop Job Cards" subtitle="Own-vehicle workshop jobs: estimate and approval, labour, parts from stock, quality check and closure." reqs="WS-001 · WS-002 · WS-003 · INV-002 · R-16"
+      <PageHeader title="Workshop Job Cards"
         actions={can(user.role, 'jobcard.edit') && <button className="btn-primary" data-testid="jc-new" onClick={() => setShow(!show)}>{show ? 'Close form' : 'New job card'}</button>} />
-      <Ribbon real="job-card lifecycle, stock issue/return, cost reconciliation, vehicle availability effect" mocked="technician list and labour rates are seeded values" />
       {show && can(user.role, 'jobcard.edit') && (
         <Card title="Open a job card" className="mb-4"><div className="p-4 space-y-2 text-sm" data-testid="jc-form">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
@@ -371,7 +369,7 @@ function JobCardDetail({ id }: { id: string }) {
   return (
     <div>
       <button className="text-xs text-brand-600 mb-2" onClick={() => go('/workshop')} data-testid="jc-back">‹ All job cards</button>
-      <PageHeader title={jc.jcNo} subtitle={`${v?.regNo} · ${jc.complaint}`} reqs="WS-001 · WS-002 · WS-003 · INV-002" />
+      <PageHeader title={jc.jcNo} />
       <div className="flex gap-1 mb-4" data-testid="jc-steps">{steps.map(([k, l]) => <span key={k} className={`px-2.5 py-1 rounded-full text-xs font-semibold border ${jc.status === k ? 'bg-brand-600 text-white border-brand-600' : 'bg-white text-slate-500 border-slate-200'}`}>{l}</span>)}</div>
       <div className="grid xl:grid-cols-2 gap-4">
         <Card title="Job details"><div className="p-4 text-sm space-y-1" data-testid="jc-info">
@@ -438,8 +436,7 @@ export function InventoryPage() {
   const sel = item(af.itemId), selC = item(cf.itemId)
   return (
     <div>
-      <PageHeader title="Inventory" subtitle="Workshop spares and consumables: balance, movements, adjustment and clearance with reason, approval and audit." reqs="INV-001..005 · BR-12 · R-17..R-19" />
-      <Ribbon real="stock balance = posted movements; adjustment/clearance limits, approval, balance and value update, audit" mocked="the ERP posting reference is generated locally; supporting documents are file names only" />
+      <PageHeader title="Inventory" />
       <Tabs value={tab} onChange={setTab} tabs={[{ id: 'stock', label: 'Stock balance', count: rows.length }, { id: 'txn', label: 'Transactions', count: db.stock.length }, { id: 'adjust', label: 'Adjust / clear stock' }, { id: 'audit', label: 'Audit trail', count: audit.length || undefined }]} />
       {tab === 'stock' && <Card><DataTable testid="stock-table" rows={rows} pageSize={12}
         cols={[
@@ -472,7 +469,7 @@ export function InventoryPage() {
                   <F label="Value of change"><div className="py-1.5 font-semibold" data-testid="adj-value">{sel ? fmtINR((Number(af.qty) || 0) * sel.rate) : '-'}</div></F>
                   <F label="Reason details" span={2}><input className="input" value={af.notes} onChange={e => setAf({ ...af, notes: e.target.value })} data-testid="adj-notes" /></F>
                 </div>
-                <div className="flex items-center gap-2"><button className="btn-secondary" data-testid="adj-attach" onClick={() => setAf({ ...af, evidence: [...af.evidence, `stock_count_sheet_${af.evidence.length + 1}.pdf`] })}>📎 Attach supporting document (simulated)</button><span className="flex gap-1" data-testid="adj-files">{af.evidence.map(e => <Badge key={e} tone="blue">{e}</Badge>)}</span></div>
+                <div className="flex items-center gap-2"><button className="btn-secondary" data-testid="adj-attach" onClick={() => setAf({ ...af, evidence: [...af.evidence, `stock_count_sheet_${af.evidence.length + 1}.pdf`] })}>📎 Attach supporting document</button><span className="flex gap-1" data-testid="adj-files">{af.evidence.map(e => <Badge key={e} tone="blue">{e}</Badge>)}</span></div>
                 <button className="btn-primary" data-testid="adj-submit" onClick={sendAdj}>Submit adjustment</button>
               </div>)}
           </Card>
@@ -486,7 +483,7 @@ export function InventoryPage() {
                   <F label="Value written off"><div className="py-1.5 font-semibold" data-testid="clr-value">{selC ? fmtINR((Number(cf.qty) || 0) * selC.rate) : '-'}</div></F>
                   <F label="Reason details" span={2}><input className="input" value={cf.notes} onChange={e => setCf({ ...cf, notes: e.target.value })} data-testid="clr-notes" /></F>
                 </div>
-                <div className="flex items-center gap-2"><button className="btn-secondary" data-testid="clr-attach" onClick={() => setCf({ ...cf, evidence: [...cf.evidence, `writeoff_note_${cf.evidence.length + 1}.pdf`] })}>📎 Attach supporting document (simulated)</button><span className="flex gap-1" data-testid="clr-files">{cf.evidence.map(e => <Badge key={e} tone="blue">{e}</Badge>)}</span></div>
+                <div className="flex items-center gap-2"><button className="btn-secondary" data-testid="clr-attach" onClick={() => setCf({ ...cf, evidence: [...cf.evidence, `writeoff_note_${cf.evidence.length + 1}.pdf`] })}>📎 Attach supporting document</button><span className="flex gap-1" data-testid="clr-files">{cf.evidence.map(e => <Badge key={e} tone="blue">{e}</Badge>)}</span></div>
                 <button className="btn-primary" data-testid="clr-submit" onClick={sendClr}>Submit clearance</button>
               </div>)}
           </Card>
