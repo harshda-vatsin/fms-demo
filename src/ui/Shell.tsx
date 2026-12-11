@@ -74,8 +74,7 @@ export function Shell({ route, children }: { route: string; children: ReactNode 
         <div className={`flex h-[72px] shrink-0 items-center gap-3 border-b border-slate-200/80 px-4 ${collapsed ? 'lg:justify-center lg:px-0' : ''}`}>
           <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-amber-300 to-amber-400 text-amber-950"><Truck size={20} aria-hidden /></span>
           <div className={`min-w-0 leading-tight ${rail}`}>
-            <div className="text-base font-semibold tracking-tight text-brand-950">Track<span className="font-normal">line</span></div>
-            <div className="truncate text-[11px] text-slate-500">Transport &amp; Fleet Management</div>
+            <div className="font-brand text-[22px] font-semibold leading-none tracking-tight text-brand-950">Track<span className="font-normal">Line</span></div>
           </div>
           <button className="ml-auto text-slate-400 hover:text-slate-700 lg:hidden" onClick={() => setMenuOpen(false)} aria-label="Close menu"><X size={18} aria-hidden /></button>
         </div>

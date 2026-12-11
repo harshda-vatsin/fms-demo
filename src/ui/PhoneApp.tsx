@@ -32,7 +32,7 @@ function Login() {
   }
   return (
     <>
-      <div className="bg-brand-700 text-white px-4 pt-7 pb-3"><div className="text-[11px] opacity-80">Trackline Driver</div><div className="font-semibold text-sm">Sign in</div></div>
+      <div className="bg-brand-700 text-white px-4 pt-7 pb-3"><div className="text-[11px] opacity-80">TrackLine Driver</div><div className="font-semibold text-sm">Sign in</div></div>
       <div className="flex-1 overflow-y-auto p-3 space-y-2">
         <input className="input" placeholder="Employee / vendor ID" value={emp} onChange={e => setEmp(e.target.value)} data-testid="ph-emp" />
         <input className="input" placeholder="PIN" type="password" value={pin} onChange={e => setPin(e.target.value)} data-testid="ph-pin" />

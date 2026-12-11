@@ -3,7 +3,7 @@ export default {
   content: ['./index.html', './src/**/*.{ts,tsx}'],
   theme: {
     extend: {
-      fontFamily: { sans: ['Inter Variable', 'Segoe UI', 'system-ui', '-apple-system', 'Roboto', 'Arial', 'sans-serif'] },
+      fontFamily: { brand: ['Outfit Variable', 'Inter Variable', 'system-ui', 'sans-serif'], sans: ['Inter Variable', 'Segoe UI', 'system-ui', '-apple-system', 'Roboto', 'Arial', 'sans-serif'] },
       colors: {
         // deep navy to muted blue
         brand: { 50: '#f1f5fb', 100: '#e1e9f6', 200: '#c3d2ec', 300: '#97b0dc', 400: '#6a8cc6', 500: '#456cab', 600: '#2c5090', 700: '#223f74', 800: '#192f58', 900: '#10213f', 950: '#0a1730' },

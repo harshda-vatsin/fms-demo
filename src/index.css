@@ -3,6 +3,11 @@
 @tailwind utilities;
 
 /* Inter, bundled into the single-file build (no network). Only the Latin subsets; latin-ext carries the rupee sign. */
+/* Outfit: the wordmark only (Latin subset, bundled, no network). */
+@font-face {
+  font-family: 'Outfit Variable'; font-style: normal; font-display: swap; font-weight: 100 900;
+  src: url('@fontsource-variable/outfit/files/outfit-latin-wght-normal.woff2') format('woff2-variations');
+}
 @font-face {
   font-family: 'Inter Variable'; font-style: normal; font-display: swap; font-weight: 100 900;
   src: url('@fontsource-variable/inter/files/inter-latin-ext-wght-normal.woff2') format('woff2-variations');
