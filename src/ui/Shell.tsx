@@ -121,10 +121,10 @@ export function Shell({ route, children }: { route: string; children: ReactNode 
           <GlobalSearch />
 
           <div className="ml-auto flex min-w-0 items-center gap-2 sm:gap-3">
-            <span className="hidden lg:flex h-10 items-center gap-2 whitespace-nowrap rounded-xl border border-slate-200 px-3 text-[13px] font-medium text-slate-700" data-testid="today-label">
+            {demoDate && <span className="hidden lg:flex h-10 items-center gap-2 whitespace-nowrap rounded-xl border border-slate-200 px-3 text-[13px] font-medium text-slate-700" data-testid="today-label">
               <CalendarDays size={15} aria-hidden className="text-slate-500" />
-              {fmtDate(today())} {demoDate && <Badge tone="amber" title="Demo date override is active">DEMO DATE</Badge>}
-            </span>
+              {fmtDate(today())} <Badge tone="amber" title="Demo date override is active">DEMO DATE</Badge>
+            </span>}
             <button className={CHIP} data-testid="reset-btn" onClick={() => reset()} title="Reset demo data"><RefreshCw size={15} aria-hidden /><span className="sr-only 2xl:not-sr-only">Reset demo data</span></button>
             <button className={`${CHIP} !hidden xl:!inline-flex`} data-testid="driver-toggle" onClick={() => togglePhone(!phoneOpen)} aria-pressed={phoneOpen} title={phoneOpen ? 'Hide driver app' : 'Show driver app'}>
               <Smartphone size={15} aria-hidden /><span className="sr-only 2xl:not-sr-only">{phoneOpen ? 'Hide driver app' : 'Show driver app'}</span>
