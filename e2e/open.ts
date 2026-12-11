@@ -21,8 +21,14 @@ const H = { 'X-Requested-With': 'sfpl' }
 /** True for requests the app may make: files in the offline build, the app's own origin in the hosted build. */
 export const allowed = (u: string) => u.startsWith('file:') || u.startsWith('data:') || u.startsWith('blob:') || (!!HOSTED_URL && u.startsWith(HOSTED_URL))
 
+/** The driver preview starts closed; the scenarios drive it, so open it first. */
+async function openPhone(page: Page) {
+  await page.getByTestId('driver-toggle').click()
+  await expect(page.getByTestId('phone-dock')).toBeVisible()
+}
+
 export async function openApp(page: Page, fileUrl: string) {
-  if (!HOSTED_URL) { await page.goto(fileUrl); return }
+  if (!HOSTED_URL) { await page.goto(fileUrl); await openPhone(page); return }
   // sign in over the API first so the app opens signed in (no 401 on the first load), then start every test from the seed
   const login = await page.request.post(`${HOSTED_URL}/api/auth/login`, { headers: H, data: { username: 'neha.kulkarni', password: S.adminPassword } })
   expect(login.status(), 'administrator sign-in').toBe(200)
@@ -35,6 +41,7 @@ export async function openApp(page: Page, fileUrl: string) {
     page.waitForResponse(r => r.url().includes('/api/state') && r.url().includes('acting=dispatcher')),
     page.getByTestId('role-switch').selectOption('dispatcher'),
   ])
+  await openPhone(page)
 }
 
 /** Sign a driver in on the phone. Offline the quick button signs in; hosted it fills the ID and the PIN is typed. */

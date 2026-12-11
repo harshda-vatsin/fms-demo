@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { Lock } from 'lucide-react'
 import { useStore } from '../store'
 import { routeAllowed, visibleNav } from '../domain/permissions'
 import { Shell } from './Shell'
@@ -19,7 +20,7 @@ function Restricted({ route }: { route: string }) {
   const first = visibleNav(role)[0]
   return (
     <div className="max-w-xl mx-auto mt-16 card p-8 text-center" role="alert" data-testid="restricted">
-      <div className="text-3xl mb-2">🔒</div>
+      <span className="mx-auto mb-3 grid h-12 w-12 place-items-center rounded-full bg-slate-100 text-slate-500"><Lock size={20} aria-hidden /></span>
       <h1 className="text-lg font-semibold text-slate-900">Access restricted</h1>
       <p className="text-slate-600 mt-1">The <b>{role}</b> role does not have access to <code className="text-xs bg-slate-100 px-1 rounded">{route}</code>. This is enforced by role, not hidden by styling.</p>
       {first && <button className="btn-primary mt-4" onClick={() => go(first.route)}>Go to {first.label}</button>}

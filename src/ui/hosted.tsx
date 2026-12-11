@@ -1,10 +1,10 @@
+import { LogOut } from 'lucide-react'
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 import { useStore } from '../store'
 import type { AuditEntry, Role } from '../domain/types'
 import { api, ApiError, type SessionUser } from '../lib/api'
 import { startSync, stopSync } from '../lib/remote'
 import { USERS } from '../domain/permissions'
-import { Badge } from './components/ui'
 
 interface Hosted { user: SessionUser; signOut(): void }
 const Ctx = createContext<Hosted | null>(null)
@@ -69,15 +69,15 @@ function LoginScreen({ onSignedIn }: { onSignedIn: (r: Me) => Promise<void> }) {
   )
 }
 
-/** Header chip: who is signed in on the server, and sign out. Renders nothing in the offline build. */
+/** Header: who is signed in on the server, and sign out. Renders nothing in the offline build. */
 export function HostedBar() {
   const h = useHosted()
   if (!h) return null
   return (
     <span className="flex items-center gap-2" data-testid="hosted-bar">
-      <Badge tone="green" title="Every module's data is stored in the database. The screen shows a copy, and every change is checked and saved by the server.">Hosted · server data</Badge>
-      <span className="text-white/80 text-xs" data-testid="signed-in-as">{h.user.name} ({h.user.username})</span>
-      <button className="btn bg-white/10 border-white/25 text-white hover:bg-white/20 btn-sm" data-testid="signout-btn" onClick={h.signOut}>Sign out</button>
+      {/* not shown on screen; screen readers still announce which account is signed in */}
+      <span className="sr-only" data-testid="signed-in-as">Signed in as {h.user.name} ({h.user.username})</span>
+      <button className="btn-ghost btn-sm" data-testid="signout-btn" onClick={h.signOut} title={`Sign out ${h.user.username}`}><LogOut size={14} aria-hidden /><span className="sr-only sm:not-sr-only">Sign out</span></button>
     </span>
   )
 }

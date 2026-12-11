@@ -35,6 +35,8 @@ test.beforeEach(async ({ page }) => {
 // Leave the environment clean: clear any lockouts the tests caused (reset is admin-only, demo-only).
 test.afterEach(async ({ page }) => {
   await page.goto('/')
+  // wait until the server check has finished: isVisible() does not wait, and the page first shows "Connecting…"
+  await expect(T(page, 'login-form').or(T(page, 'signed-in-as'))).toBeVisible()
   if (await T(page, 'login-form').isVisible()) await signIn(page, 'admin')
   await expect(T(page, 'signed-in-as')).toBeVisible()
   await api(page, 'POST', '/api/demo/reset', { confirm: true })
@@ -88,6 +90,7 @@ test('office lockout: repeated wrong passwords lock the account, even for the ri
 
 test('driver phone: ID + PIN signs in, a wrong PIN is refused, and repeated wrong PINs lock the driver', async ({ page }) => {
   await signIn(page, 'dispatcher')
+  await T(page, 'driver-toggle').click()                               // the driver preview starts closed
   await expect(T(page, 'ph-emp')).toBeVisible()
   await T(page, 'ph-emp').fill('VND-D12'); await T(page, 'ph-pin').fill('0000'); await T(page, 'ph-login').click()
   await expect(page.getByTestId('toast-error').last()).toContainText('Invalid')
@@ -101,6 +104,7 @@ test('driver phone: ID + PIN signs in, a wrong PIN is refused, and repeated wron
 
 test('a driver cannot use office endpoints, and office and driver sessions coexist', async ({ page }) => {
   await signIn(page, 'dispatcher')
+  await T(page, 'driver-toggle').click()                               // the driver preview starts closed
   await T(page, 'ph-emp').fill('EMP-4101'); await T(page, 'ph-pin').fill(C.pin); await T(page, 'ph-login').click()
   await expect(T(page, 'ph-driver-name')).toBeVisible()
   expect((await api(page, 'GET', '/api/auth/me?as=driver')).body.user.role).toBe('driver')
