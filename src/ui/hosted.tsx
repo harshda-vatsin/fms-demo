@@ -57,7 +57,7 @@ function LoginScreen({ onSignedIn }: { onSignedIn: (r: Me) => Promise<void> }) {
   return (
     <div className="h-full grid place-items-center bg-slate-50 p-6">
       <form className="card p-6 w-full max-w-sm space-y-3" onSubmit={e => { e.preventDefault(); void submit() }} data-testid="login-form">
-        <div><div className="font-bold text-lg text-brand-900">SFPL <span className="font-light">TMS</span></div>
+        <div><div className="font-bold text-lg text-brand-900">Track<span className="font-light">line</span></div>
           <div className="text-xs text-slate-500">Transport &amp; Fleet Management · hosted demo · fictional data</div></div>
         <div><label className="label" htmlFor="lu">Username</label><input id="lu" className="input" autoComplete="username" value={username} onChange={e => setUsername(e.target.value)} data-testid="login-user" /></div>
         <div><label className="label" htmlFor="lp">Password</label><input id="lp" className="input" type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} data-testid="login-pass" /></div>

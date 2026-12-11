@@ -153,7 +153,7 @@ export function IntegrationsPage() {
 
       {tab === 'docs' && (
         <div className="space-y-3" data-testid="api-docs">
-          <Card title={`SFPL TMS Integration API · version ${API_VERSION}`}>
+          <Card title={`Trackline Integration API · version ${API_VERSION}`}>
             <div className="p-4 text-sm space-y-2">
               <p>Authentication: <code>Authorization: Bearer &lt;client id&gt;</code>. Each client holds scopes; a valid token without the endpoint's scope gets <b>403</b>, an unknown or revoked token gets <b>401</b>. Every response carries a <code>referenceId</code> that appears in the request log. Writes require an <code>Idempotency-Key</code> header.</p>
               <div className="flex gap-2 flex-wrap">{db.apiClients.map(c => <span key={c.id} className="text-xs border border-slate-200 rounded px-2 py-1"><b>{c.name}</b> <span className="font-mono">{c.clientId}</span> {c.scopes.map(s => <Badge key={s} tone="blue">{s}</Badge>)} <Status value={c.status} /></span>)}</div>
