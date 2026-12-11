@@ -11,3 +11,8 @@ playwright-report
 credentials.local.txt
 .vercel
 .seed/
+
+.env.deploy
+.env.deploy.*
+
+.vercel
