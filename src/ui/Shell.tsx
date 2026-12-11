@@ -72,7 +72,7 @@ export function Shell({ route, children }: { route: string; children: ReactNode 
 
       <aside className={`fixed inset-y-0 left-0 z-40 flex w-[272px] shrink-0 flex-col border-r border-slate-200/80 bg-sidebar text-slate-700 transition-[transform,width,visibility] duration-200 lg:static lg:visible lg:translate-x-0 ${menuOpen ? 'visible translate-x-0' : 'invisible -translate-x-full'} ${collapsed ? 'lg:w-[68px]' : 'lg:w-[272px]'}`}>
         <div className={`flex h-[72px] shrink-0 items-center gap-3 border-b border-slate-200/80 px-4 ${collapsed ? 'lg:justify-center lg:px-0' : ''}`}>
-          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand-900 text-white"><Truck size={20} aria-hidden /></span>
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-amber-300 to-amber-400 text-amber-950"><Truck size={20} aria-hidden /></span>
           <div className={`min-w-0 leading-tight ${rail}`}>
             <div className="text-base font-semibold tracking-tight text-brand-950">Track<span className="font-normal">line</span></div>
             <div className="truncate text-[11px] text-slate-500">Transport &amp; Fleet Management</div>
